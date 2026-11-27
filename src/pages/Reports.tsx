@@ -332,7 +332,7 @@ const Reports = () => {
                 <CardContent className="space-y-4">
                   <div className="flex items-center justify-between p-3 rounded-lg bg-muted">
                     <div className="flex items-center gap-3">
-                      <BarChart3 className="w-5 h-5 text-accent" />
+                      <BarChart3 className="w-5 h-5 text-primary" />
                       <span>Stock Movements</span>
                     </div>
                     <span className="text-xl font-bold">{analytics.inventory.movements}</span>
@@ -397,7 +397,7 @@ const Reports = () => {
                 </CardHeader>
                 <CardContent>
                   <div className="text-center p-6">
-                    <Users className="w-16 h-16 text-accent mx-auto mb-4" />
+                    <Users className="w-16 h-16 text-primary mx-auto mb-4" />
                     <div className="text-4xl font-bold mb-2">{analytics.users.total}</div>
                     <p className="text-muted-foreground">Registered users</p>
                   </div>

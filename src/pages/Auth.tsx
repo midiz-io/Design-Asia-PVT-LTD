@@ -1,20 +1,18 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { MaterialIcon } from '@/components/ui/material-icon';
+import { BrandLogo } from '@/components/BrandLogo';
 import { useAuth } from '@/contexts/AuthContext';
+import { useTour } from '@/contexts/TourContext';
 import { useNavigate } from 'react-router-dom';
-import { useEffect } from 'react';
-import { Shield, CheckCircle2, Eye, EyeOff, Mail, Lock } from 'lucide-react';
-import { useToast } from '@/hooks/use-toast';
 import Alert from '@/utils/alert';
 import { z } from 'zod';
-import DynamicBackground from '@/components/DynamicBackground';
 import DigitalClock from '@/components/DigitalClock';
 
-const emailSchema = z.string().email({ message: "Invalid email address" });
-const passwordSchema = z.string().min(6, { message: "Password must be at least 6 characters" });
+const emailSchema = z.string().email({ message: 'Invalid email address' });
+const passwordSchema = z.string().min(6, { message: 'Password must be at least 6 characters' });
 
 const Auth = () => {
   const [email, setEmail] = useState('');
@@ -22,23 +20,18 @@ const Auth = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const { signIn, user, userRole, getDashboardRoute, prefetchDashboard } = useAuth();
+  const { startTour } = useTour();
   const navigate = useNavigate();
-  const { toast } = useToast();
-  
-  const [currentHour, setCurrentHour] = useState(
-    new Date().toLocaleString('en-US', { timeZone: 'Asia/Colombo', hour: 'numeric', hour12: false })
-  );
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentHour(new Date().toLocaleString('en-US', { timeZone: 'Asia/Colombo', hour: 'numeric', hour12: false }));
-    }, 60000); // Check every minute
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     if (user && userRole) {
-      navigate(getDashboardRoute(userRole));
+      const savedRedirect = sessionStorage.getItem('taskvision_post_login_redirect');
+      if (savedRedirect && savedRedirect.startsWith('/') && !savedRedirect.startsWith('/auth')) {
+        sessionStorage.removeItem('taskvision_post_login_redirect');
+        navigate(savedRedirect, { replace: true });
+      } else {
+        navigate(getDashboardRoute(userRole), { replace: true });
+      }
     }
   }, [user, userRole, navigate, getDashboardRoute]);
 
@@ -46,14 +39,12 @@ const Auth = () => {
     if (!email) return;
     try {
       emailSchema.parse(email);
-      // If email is valid, check for role hints and prefetch
       const roleHints = JSON.parse(localStorage.getItem('taskvision_role_hints') || '{}');
       const hintedRole = roleHints[email.toLowerCase()];
       if (hintedRole) {
-        console.log('Pre-fetching dashboard for hinted role:', hintedRole);
         prefetchDashboard(hintedRole);
       }
-    } catch (e) {
+    } catch {
       // Ignore validation errors during prefetch
     }
   };
@@ -73,19 +64,15 @@ const Auth = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!validateForm()) {
-      return;
-    }
+    if (!validateForm()) return;
 
     setLoading(true);
-
     try {
       const { error } = await signIn(email, password);
       if (error) {
         Alert.error('Login Failed', error.message || 'Invalid email or password');
       }
-    } catch (error) {
+    } catch {
       Alert.error('Error', 'An unexpected error occurred');
     } finally {
       setLoading(false);
@@ -93,148 +80,181 @@ const Auth = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4 md:p-8 font-sans relative">
-      <DynamicBackground hour={parseInt(currentHour)} />
-      
-      {/* Main Content - Centered */}
-      <div className="w-full max-w-5xl grid md:grid-cols-2 gap-8 items-center relative z-10">
-        
-        {/* Top/Left Column - Clock and Lottie Animation */}
-        <div className="flex flex-col items-center justify-center p-4 md:p-8 order-1 w-full">
-          <DigitalClock />
-          <div className="mt-8 w-full flex justify-center transform hover:scale-105 transition-all duration-700 ease-in-out">
-            {/* @ts-ignore */}
-            <dotlottie-wc 
-              src={
-                parseInt(currentHour) >= 5 && parseInt(currentHour) < 12 
-                  ? "https://lottie.host/81a95a63-711e-450a-b328-910ecb2c011e/7Geqy0P8o9.lottie" /* Morning */
-                  : parseInt(currentHour) >= 12 && parseInt(currentHour) < 18 
-                    ? "https://lottie.host/90315d8f-9a5f-45ef-88a4-bcb8b425a963/4jxNblrnaT.lottie" /* Afternoon */
-                    : "https://lottie.host/3697deaa-ddbc-4a46-bd9d-e3a479ffceaa/yW13mQ1g2Z.lottie" /* Evening/Night */
-              } 
-              className="w-full max-w-[280px] h-auto aspect-square md:max-w-[400px] object-contain drop-shadow-2xl" 
-              autoplay 
-              loop>
-            </dotlottie-wc>
-          </div>
-        </div>
+    <div className="min-h-[100dvh] flex flex-col justify-between bg-background px-4 py-6 sm:p-8 relative overflow-hidden">
+      {/* Subtle Google 4-color top accent ribbon */}
+      <div className="fixed top-0 inset-x-0 h-1 flex z-20">
+        <span className="flex-1 bg-[#4285F4]" />
+        <span className="flex-1 bg-[#EA4335]" />
+        <span className="flex-1 bg-[#FBBC05]" />
+        <span className="flex-1 bg-[#34A853]" />
+      </div>
 
-        {/* Right Column - Sign In Form (Takes full width on mobile) */}
-        <div className="w-full max-w-md mx-auto order-2 md:order-2 md:pt-12">
-            <div className="w-full">
-              
-              <div className="space-y-2 pb-8 relative z-10 px-4 md:px-8 text-center">
-                <h2 className="text-5xl font-extrabold text-white tracking-tighter drop-shadow-lg">Sign In</h2>
-                <p className="text-sm font-medium text-white/90 drop-shadow-md">
-                  Enter your details to proceed
-                </p>
-              </div>
-              
-              <div className="space-y-6 px-4 md:px-8 pb-10">
-                <form onSubmit={handleSubmit} className="space-y-5">
-                  
-                  {/* Email Input */}
-                  <div className="space-y-2">
-                    <Label htmlFor="email" className="text-sm font-bold ml-4 text-gray-800 dark:text-gray-200">
-                      Email Address
-                    </Label>
-                    <div className="relative group">
-                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none transition-transform group-focus-within:scale-110">
-                        <Mail className="h-5 w-5 text-gray-500 group-focus-within:text-[#FA8072] transition-colors duration-300" />
-                      </div>
-                      <Input
-                        id="email"
-                        type="email"
-                        placeholder="you@company.com"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        onBlur={handleEmailBlur}
-                        required
-                        className="h-14 pl-12 pr-6 rounded-full border-white/60 dark:border-gray-700/60 bg-white/40 dark:bg-gray-900/40 backdrop-blur-md focus:bg-white/80 dark:focus:bg-gray-800/80 transition-all duration-300 focus:ring-2 focus:ring-white/50 focus:border-white shadow-sm text-base text-gray-900 dark:text-white placeholder:text-gray-500"
-                      />
-                    </div>
-                  </div>
-                  
-                  {/* Password Input */}
-                  <div className="space-y-2">
-                    <Label htmlFor="password" className="text-sm font-bold ml-4 text-gray-800 dark:text-gray-200">
-                      Password
-                    </Label>
-                    <div className="relative group">
-                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none transition-transform group-focus-within:scale-110">
-                        <Lock className="h-5 w-5 text-gray-500 group-focus-within:text-[#FA8072] transition-colors duration-300" />
-                      </div>
-                      <Input
-                        id="password"
-                        type={showPassword ? 'text' : 'password'}
-                        placeholder="••••••••"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        onFocus={handleEmailBlur}
-                        required
-                        className="h-14 pl-12 pr-12 rounded-full border-white/60 dark:border-gray-700/60 bg-white/40 dark:bg-gray-900/40 backdrop-blur-md focus:bg-white/80 dark:focus:bg-gray-800/80 transition-all duration-300 focus:ring-2 focus:ring-white/50 focus:border-white shadow-sm text-base text-gray-900 dark:text-white placeholder:text-gray-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        className="absolute inset-y-0 right-0 pr-5 flex items-center text-gray-500 hover:text-[#FA8072] transition-colors"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-                      </button>
-                    </div>
-                  </div>
+      {/* Top-right Guided Tour Launch Button */}
+      <div className="w-full max-w-[920px] mx-auto flex justify-end pt-1">
+        <Button
+          type="button"
+          variant="accent"
+          size="sm"
+          onClick={() => startTour()}
+          className="h-10 px-4 rounded-full font-display font-semibold text-sm gap-2 border border-primary/20 shadow-sm hover:shadow"
+        >
+          <MaterialIcon name="play_circle" filled size={20} className="text-primary" />
+          <span>System Tour</span>
+        </Button>
+      </div>
 
-                  {/* Submit Button */}
-                  <div className="pt-6">
-                    <Button
-                      type="submit"
-                      className="w-full h-14 rounded-full text-lg font-bold text-white bg-gradient-to-r from-[#FA8072] to-[#FF7F50] hover:from-[#FF7F50] hover:to-[#FF6347] shadow-[0_8px_20px_rgba(250,128,114,0.3)] hover:shadow-[0_12px_25px_rgba(250,128,114,0.4)] hover:-translate-y-1 transition-all duration-300 border border-white/20"
-                      disabled={loading}
-                      onMouseEnter={() => {
-                        if (email) {
-                          const roleHints = JSON.parse(localStorage.getItem('taskvision_role_hints') || '{}');
-                          const hintedRole = roleHints[email.toLowerCase()];
-                          if (hintedRole) prefetchDashboard(hintedRole);
-                        }
-                      }}
+      {/* Main Google-style Centered Sign-In Card */}
+      <div className="flex-1 flex items-center justify-center w-full py-4">
+        <div
+          data-tour="auth-card"
+          className="w-full max-w-[920px] rounded-[28px] bg-card border border-border/80 shadow-lg overflow-hidden"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2">
+            {/* Left Info Panel */}
+            <div className="p-6 sm:p-10 md:p-11 flex flex-col justify-between gap-6 border-b md:border-b-0 md:border-r border-border/70 bg-surface-container/35">
+              <div className="space-y-5">
+                <div className="flex flex-col items-start gap-3">
+                  <BrandLogo variant="stacked" markClassName="h-20 sm:h-24" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-container/70 text-primary-on-container px-3 py-1 text-xs font-display font-semibold">
+                    <MaterialIcon name="workspaces" size={15} filled />
+                    TaskVision Enterprise Workspace
+                  </span>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
+                    Sign in
+                  </h1>
+                  <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+                    Use your Design Asia Group workspace account to manage tasks, jobs, invoices, and team updates.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {[
+                    { icon: 'task_alt', label: 'Task Tracking' },
+                    { icon: 'work', label: 'Jobs & Reports' },
+                    { icon: 'forum', label: 'Team Chat' },
+                  ].map((chip) => (
+                    <span
+                      key={chip.label}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-card border border-border/80 px-3 py-1.5 text-xs font-medium text-foreground"
                     >
-                      {loading ? (
-                        <span className="flex items-center gap-2">
-                          <svg className="animate-spin h-5 w-5 text-white" viewBox="0 0 24 24">
-                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                          </svg>
-                          Signing in...
-                        </span>
-                      ) : (
-                        'Sign In to Dashboard'
-                      )}
-                    </Button>
-                  </div>
-                </form>
-
-                {/* Footer Badges */}
-                <div className="mt-8 pt-6">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-center gap-2 text-xs text-gray-700 dark:text-gray-300 bg-white/30 dark:bg-gray-800/30 backdrop-blur-sm border border-white/40 dark:border-gray-700/40 py-2.5 px-4 rounded-full">
-                      <Shield className="w-4 h-4 text-[#FA8072]" />
-                      <span className="font-semibold">Secure 256-bit encryption</span>
-                    </div>
-                  </div>
+                      <MaterialIcon name={chip.icon} size={16} className="text-primary" />
+                      {chip.label}
+                    </span>
+                  ))}
                 </div>
               </div>
+
+              <DigitalClock />
             </div>
+
+            {/* Right Sign-In Form Panel */}
+            <div className="p-6 sm:p-10 md:p-11 flex flex-col justify-center">
+              <form onSubmit={handleSubmit} className="space-y-5">
+                <div className="space-y-2">
+                  <Label htmlFor="email" className="text-sm font-medium text-foreground">
+                    Email address
+                  </Label>
+                  <div className="relative">
+                    <MaterialIcon
+                      name="mail"
+                      size={20}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+                    />
+                    <Input
+                      id="email"
+                      type="email"
+                      placeholder="name@designasia.biz"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      onBlur={handleEmailBlur}
+                      required
+                      autoComplete="email"
+                      className="h-12 pl-11 pr-4 rounded-xl text-base"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="password" className="text-sm font-medium text-foreground">
+                    Password
+                  </Label>
+                  <div className="relative">
+                    <MaterialIcon
+                      name="lock"
+                      size={20}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+                    />
+                    <Input
+                      id="password"
+                      type={showPassword ? 'text' : 'password'}
+                      placeholder="Enter your password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      onFocus={handleEmailBlur}
+                      required
+                      autoComplete="current-password"
+                      className="h-12 pl-11 pr-12 rounded-xl text-base"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute inset-y-0 right-1 px-2.5 flex items-center text-muted-foreground hover:text-foreground transition-colors rounded-full"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      <MaterialIcon name={showPassword ? 'visibility_off' : 'visibility'} size={20} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <Button
+                    type="submit"
+                    size="lg"
+                    className="w-full h-12 rounded-full text-base font-semibold shadow-primary"
+                    disabled={loading}
+                    onMouseEnter={() => {
+                      if (email) {
+                        const roleHints = JSON.parse(localStorage.getItem('taskvision_role_hints') || '{}');
+                        const hintedRole = roleHints[email.toLowerCase()];
+                        if (hintedRole) prefetchDashboard(hintedRole);
+                      }
+                    }}
+                  >
+                    {loading ? (
+                      <span className="flex items-center gap-2.5">
+                        <span className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+                        Signing in...
+                      </span>
+                    ) : (
+                      <>
+                        <span>Sign in to Workspace</span>
+                        <MaterialIcon name="arrow_forward" size={20} />
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                <div className="pt-3">
+                  <div className="flex items-center justify-center gap-2 rounded-full bg-surface-container/80 px-4 py-2.5 text-xs font-medium text-muted-foreground">
+                    <MaterialIcon name="verified_user" size={17} className="text-success" filled />
+                    <span>Protected by encrypted enterprise authentication</span>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Footer */}
-      <footer className="w-full py-6 mt-auto text-center text-xs font-medium text-white/70 relative z-10 drop-shadow-md">
-        <p>© 2025 Design Asia Group (Pvt) Ltd. All rights reserved.</p>
+      {/* Clean Footer */}
+      <footer className="w-full pt-4 text-center text-xs text-muted-foreground">
+        <p>© {new Date().getFullYear()} Design Asia Group (Pvt) Ltd. All rights reserved.</p>
       </footer>
     </div>
   );
 };
 
 export default Auth;
-

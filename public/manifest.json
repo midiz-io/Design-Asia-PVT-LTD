@@ -4,23 +4,24 @@
   "description": "Comprehensive enterprise management system with role-based access control, task management, inventory tracking, and real-time collaboration.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#3b82f6",
+  "background_color": "#f8fafd",
+  "theme_color": "#1c86be",
   "orientation": "portrait-primary",
   "scope": "/",
   "lang": "en",
   "categories": ["business", "productivity", "utilities"],
   "icons": [
     {
-      "src": "icons/main-pwa-icon.svg",
+      "src": "icons/design-asia-emblem.png",
       "sizes": "192x192 256x256 384x384 512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "favicon.ico",
-      "sizes": "32x32 48x48",
-      "type": "image/x-icon"
+      "src": "icons/main-pwa-icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ],
   "screenshots": [

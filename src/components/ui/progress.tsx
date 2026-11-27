@@ -11,18 +11,18 @@ const Progress = React.forwardRef<
 >(({ className, value, variant = "default", ...props }, ref) => (
   <ProgressPrimitive.Root
     ref={ref}
-    className={cn("relative h-4 w-full overflow-hidden rounded-full bg-secondary", className)}
+    className={cn("relative h-2 w-full overflow-hidden rounded-full bg-primary/15", className)}
     {...props}
   >
     <ProgressPrimitive.Indicator
       className={cn(
-        "h-full w-full flex-1 transition-all",
+        "h-full w-full flex-1 rounded-full transition-all duration-300",
         variant === "success" && "bg-success",
         variant === "warning" && "bg-warning",
         variant === "destructive" && "bg-destructive",
-        variant === "accent" && "bg-accent",
-        variant === "info" && "bg-cyan-500",
-        variant === "default" && "bg-primary"
+        variant === "accent" && "bg-orange-500",
+        variant === "info" && "bg-sky-500",
+        variant === "default" && "bg-primary",
       )}
       style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
     />

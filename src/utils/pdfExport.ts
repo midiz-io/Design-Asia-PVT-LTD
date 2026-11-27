@@ -1,11 +1,13 @@
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { supabase } from '@/integrations/supabase/client';
 import { AnalyticsData } from '@/hooks/useReports';
 import { format } from 'date-fns';
 import Alert from './alert';
 
-export const generateTeamReportPDF = (analytics: AnalyticsData, timeRangeStr: string) => {
+export const generateTeamReportPDF = async (analytics: AnalyticsData, timeRangeStr: string) => {
+    const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+    ]);
     const doc = new jsPDF();
     const dateStr = format(new Date(), 'yyyy-MM-dd HH:mm:ss');
     const title = 'TaskVision Enterprise - Team Report';
@@ -129,6 +131,10 @@ export const generateEmployeeReportPDF = async (
             rejectedExpenses
         };
 
+        const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+            import('jspdf'),
+            import('jspdf-autotable'),
+        ]);
         const doc = new jsPDF();
         const dateStr = format(new Date(), 'yyyy-MM-dd HH:mm:ss');
         const title = 'TaskVision Enterprise - Employee Report';

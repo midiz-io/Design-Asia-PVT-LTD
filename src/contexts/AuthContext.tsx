@@ -24,63 +24,28 @@ interface AuthContextType {
   prefetchDashboard: (role: string) => void;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+const AuthContext: React.Context<AuthContextType | undefined> =
+  ((globalThis as any).__DAG_AUTH_CONTEXT__ as React.Context<AuthContextType | undefined> | undefined) ??
+  ((globalThis as any).__DAG_AUTH_CONTEXT__ = createContext<AuthContextType | undefined>(undefined));
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [roleLoading, setRoleLoading] = useState(false);
-  const [userRole, setUserRole] = useState<string | null>(null);
+  const [userRole, setUserRole] = useState<string | null>(() => localStorage.getItem('taskvision_user_role'));
   const [userRoles, setUserRoles] = useState<UserRole[]>([]);
   const navigate = useNavigate();
 
-  // Role cache to avoid redundant fetching
+  // Refs to prevent tab-focus / token-refresh events from reloading pages or resetting UI state
   const rolePromiseRef = useRef<Promise<string | null> | null>(null);
+  const currentUserIdRef = useRef<string | null>(null);
+  const userRoleRef = useRef<string | null>(userRole);
 
   useEffect(() => {
-    // Try to restore user role from localStorage for faster initial render
-    const savedRole = localStorage.getItem('taskvision_user_role');
-    if (savedRole) {
-      setUserRole(savedRole);
-    }
+    userRoleRef.current = userRole;
+  }, [userRole]);
 
-    // Set up auth state listener
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
-        setSession(session);
-        const newUser = session?.user ?? null;
-        setUser(newUser);
-
-        if (newUser) {
-          // Only check role if it's a new user or we don't have it
-          if (event === 'SIGNED_IN' || !userRole) {
-            checkUserRole(newUser.id, newUser.email);
-          }
-        } else {
-          setUserRole(null);
-          setUserRoles([]);
-          localStorage.removeItem('taskvision_user_role');
-        }
-      }
-    );
-
-    // Check for existing session
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      setSession(session);
-      const currentUser = session?.user ?? null;
-      setUser(currentUser);
-
-      if (currentUser) {
-        await checkUserRole(currentUser.id);
-      }
-      setLoading(false);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
-
-  // Dashboard prefetching logic
   const prefetchDashboard = useCallback((role: string) => {
     switch (role) {
       case 'admin': import('@/pages/Dashboard'); break;
@@ -90,11 +55,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, []);
 
-  const checkUserRole = useCallback(async (userId: string, email?: string): Promise<string | null> => {
-    // If we're already fetching for this user, return that promise
+  const checkUserRole = useCallback(async (userId: string, email?: string, silent = false): Promise<string | null> => {
     if (rolePromiseRef.current) return rolePromiseRef.current;
 
-    setRoleLoading(true);
+    // Never flip roleLoading to true if we already have a role cached or silent refresh is requested
+    const shouldShowLoading = !silent && !userRoleRef.current;
+    if (shouldShowLoading) {
+      setRoleLoading(true);
+    }
+
     const fetchRole = (async () => {
       try {
         const { data, error } = await supabase
@@ -115,10 +84,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           else if (rolesList.includes('employee')) primaryRole = 'employee';
 
           if (primaryRole) {
-            setUserRole(primaryRole);
+            if (primaryRole !== userRoleRef.current) {
+              setUserRole(primaryRole);
+            }
+            userRoleRef.current = primaryRole;
             localStorage.setItem('taskvision_user_role', primaryRole);
 
-            // Save email/role mapping for future optimistic navigation
             if (email) {
               const roleMap = JSON.parse(localStorage.getItem('taskvision_role_hints') || '{}');
               roleMap[email.toLowerCase()] = primaryRole;
@@ -138,25 +109,82 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
             if (!insertError) {
               setUserRole('admin');
+              userRoleRef.current = 'admin';
               setUserRoles([{ role: 'admin' }]);
               localStorage.setItem('taskvision_user_role', 'admin');
               return 'admin';
             }
           }
-          return null;
+          return userRoleRef.current;
         }
       } catch (error) {
         console.error('Error in checkUserRole:', error);
-        return null;
+        return userRoleRef.current;
       } finally {
         rolePromiseRef.current = null;
-        setRoleLoading(false);
+        if (shouldShowLoading) {
+          setRoleLoading(false);
+        }
       }
     })();
 
     rolePromiseRef.current = fetchRole;
     return fetchRole;
   }, []);
+
+  useEffect(() => {
+    // Check for existing session once on initial mount
+    supabase.auth.getSession().then(async ({ data: { session: initialSession } }) => {
+      const currentUser = initialSession?.user ?? null;
+      currentUserIdRef.current = currentUser?.id ?? null;
+      setSession(initialSession);
+      setUser(currentUser);
+
+      if (currentUser) {
+        await checkUserRole(currentUser.id, currentUser.email, Boolean(userRoleRef.current));
+      }
+      setLoading(false);
+    });
+
+    // Listen to auth changes WITHOUT refreshing pages on tab focus / token refresh for the same user
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      async (event, nextSession) => {
+        const nextUser = nextSession?.user ?? null;
+        const nextUserId = nextUser?.id ?? null;
+
+        if (event === 'SIGNED_OUT' || !nextUser) {
+          currentUserIdRef.current = null;
+          userRoleRef.current = null;
+          setSession(null);
+          setUser(null);
+          setUserRole(null);
+          setUserRoles([]);
+          localStorage.removeItem('taskvision_user_role');
+          return;
+        }
+
+        // Same user returning from another browser tab / app or silent token refresh:
+        // Keep the existing `user` reference and DO NOT re-trigger loading spinners or page reloads!
+        if (currentUserIdRef.current === nextUserId) {
+          setSession((prev) =>
+            prev?.access_token === nextSession?.access_token ? prev : nextSession,
+          );
+          if (!userRoleRef.current) {
+            void checkUserRole(nextUser.id, nextUser.email, true);
+          }
+          return;
+        }
+
+        // Genuine new user sign-in
+        currentUserIdRef.current = nextUserId;
+        setSession(nextSession);
+        setUser(nextUser);
+        void checkUserRole(nextUser.id, nextUser.email, Boolean(userRoleRef.current));
+      },
+    );
+
+    return () => subscription.unsubscribe();
+  }, [checkUserRole]);
 
   const getDashboardRoute = useCallback((role: string | null): string => {
     switch (role) {
@@ -169,7 +197,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const signIn = useCallback(async (email: string, password: string) => {
-    // Optimistic: Look for role hint to pre-fetch dashboard
     const roleHints = JSON.parse(localStorage.getItem('taskvision_role_hints') || '{}');
     const hintedRole = roleHints[email.toLowerCase()];
     if (hintedRole) {
@@ -182,11 +209,22 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     });
 
     if (!error && data.user) {
-      // If we have a hint, we can navigate even before the full role check completes
-      if (hintedRole) {
+      currentUserIdRef.current = data.user.id;
+      const savedRedirect = sessionStorage.getItem('taskvision_post_login_redirect');
+      const validRedirect =
+        savedRedirect && savedRedirect.startsWith('/') && !savedRedirect.startsWith('/auth')
+          ? savedRedirect
+          : null;
+
+      if (validRedirect) {
+        sessionStorage.removeItem('taskvision_post_login_redirect');
+        navigate(validRedirect, { replace: true });
+        void checkUserRole(data.user.id, email, true);
+      } else if (hintedRole) {
+        userRoleRef.current = hintedRole;
+        setUserRole(hintedRole);
         navigate(getDashboardRoute(hintedRole), { replace: true });
-        // Check actual role in background to confirm/correct
-        checkUserRole(data.user.id, email);
+        void checkUserRole(data.user.id, email, true);
       } else {
         const role = await checkUserRole(data.user.id, email);
         navigate(getDashboardRoute(role), { replace: true });
@@ -207,7 +245,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const signOut = useCallback(async () => {
-    // Optimistic UI updates
+    currentUserIdRef.current = null;
+    userRoleRef.current = null;
     setUser(null);
     setSession(null);
     setUserRole(null);
@@ -215,18 +254,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     localStorage.removeItem('taskvision_user_role');
     navigate('/auth', { replace: true });
 
-    // Background execution
     supabase.auth.signOut().catch(console.error);
   }, [navigate]);
 
-
-  // Derived role flags
   const isAdmin = useMemo(() => userRole === 'admin', [userRole]);
   const isManager = useMemo(() => userRole === 'manager', [userRole]);
   const isSupervisor = useMemo(() => userRole === 'supervisor', [userRole]);
   const isEmployee = useMemo(() => userRole === 'employee', [userRole]);
 
-  // Memoize the context value to avoid unnecessary re-renders of the entire app tree
   const contextValue = useMemo(() => ({
     user,
     session,
@@ -244,7 +279,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     prefetchDashboard,
   }), [
     user, session, loading, roleLoading, isAdmin, isManager,
-    isSupervisor, isEmployee, userRole, userRoles, prefetchDashboard, signIn, signUp, signOut, getDashboardRoute
+    isSupervisor, isEmployee, userRole, userRoles, prefetchDashboard, signIn, signUp, signOut, getDashboardRoute,
   ]);
 
   return (

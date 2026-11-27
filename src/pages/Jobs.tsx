@@ -456,9 +456,9 @@ const Jobs = () => {
           <p className="text-sm sm:text-base text-muted-foreground">Create a job and automatically generate a task.</p>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div data-tour="jobs-summary" className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
           <Card 
-            className={`cursor-pointer transition-colors hover:bg-slate-50 ${statusFilter === null ? 'ring-2 ring-primary' : ''}`}
+            className={`cursor-pointer transition-colors hover:bg-surface-container/70 ${statusFilter === null ? 'ring-2 ring-primary' : ''}`}
             onClick={() => setStatusFilter(null)}
           >
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -471,7 +471,7 @@ const Jobs = () => {
           </Card>
           
           <Card 
-            className={`cursor-pointer transition-colors hover:bg-slate-50 ${statusFilter === 'In Progress' ? 'ring-2 ring-primary' : ''}`}
+            className={`cursor-pointer transition-colors hover:bg-surface-container/70 ${statusFilter === 'In Progress' ? 'ring-2 ring-primary' : ''}`}
             onClick={() => setStatusFilter(statusFilter === 'In Progress' ? null : 'In Progress')}
           >
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -484,7 +484,7 @@ const Jobs = () => {
           </Card>
 
           <Card 
-            className={`cursor-pointer transition-colors hover:bg-slate-50 ${statusFilter === 'Completed' ? 'ring-2 ring-primary' : ''}`}
+            className={`cursor-pointer transition-colors hover:bg-surface-container/70 ${statusFilter === 'Completed' ? 'ring-2 ring-primary' : ''}`}
             onClick={() => setStatusFilter(statusFilter === 'Completed' ? null : 'Completed')}
           >
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -497,7 +497,7 @@ const Jobs = () => {
           </Card>
 
           <Card 
-            className={`cursor-pointer transition-colors hover:bg-slate-50 ${statusFilter === 'Overdue' ? 'ring-2 ring-destructive' : ''}`}
+            className={`cursor-pointer transition-colors hover:bg-surface-container/70 ${statusFilter === 'Overdue' ? 'ring-2 ring-destructive' : ''}`}
             onClick={() => setStatusFilter(statusFilter === 'Overdue' ? null : 'Overdue')}
           >
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

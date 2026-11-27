@@ -221,7 +221,7 @@ const PettyCash = () => {
   return (
     <Layout>
       <div className="space-y-4 sm:space-y-6">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div data-tour="petty-cash-header" className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div className="space-y-1 sm:space-y-2">
             <h1 className="text-2xl sm:text-3xl font-bold">Petty Cash</h1>
             <p className="text-sm sm:text-base text-muted-foreground">Manage expense transactions and budgets</p>
@@ -443,19 +443,19 @@ const PettyCash = () => {
 
         {/* Main Tabs: Transactions vs IOU System */}
         <Tabs defaultValue="transactions" className="w-full">
-          <TabsList className="flex w-full overflow-x-auto">
-            <TabsTrigger value="transactions" className="flex-1 min-w-[100px]">Expenses</TabsTrigger>
-            <TabsTrigger value="iou" className="flex-1 min-w-[100px]">IOU System</TabsTrigger>
+          <TabsList className="grid grid-cols-2 w-full h-auto rounded-full p-1 gap-1">
+            <TabsTrigger value="transactions" className="w-full">Expenses</TabsTrigger>
+            <TabsTrigger value="iou" className="w-full">IOU System</TabsTrigger>
           </TabsList>
 
           <TabsContent value="transactions">
             {/* Transactions List */}
             <Tabs defaultValue="all" className="w-full">
-              <TabsList className="flex w-full overflow-x-auto">
-                <TabsTrigger value="all" className="flex-1 min-w-[80px]">All Transactions</TabsTrigger>
-                <TabsTrigger value="pending" className="flex-1 min-w-[70px]">Pending</TabsTrigger>
-                <TabsTrigger value="approved" className="flex-1 min-w-[80px]">Approved</TabsTrigger>
-                <TabsTrigger value="rejected" className="flex-1 min-w-[70px]">Rejected</TabsTrigger>
+              <TabsList className="grid grid-cols-2 sm:grid-cols-4 w-full h-auto rounded-2xl sm:rounded-full p-1 gap-1">
+                <TabsTrigger value="all" className="w-full text-xs sm:text-sm">All Transactions</TabsTrigger>
+                <TabsTrigger value="pending" className="w-full text-xs sm:text-sm">Pending</TabsTrigger>
+                <TabsTrigger value="approved" className="w-full text-xs sm:text-sm">Approved</TabsTrigger>
+                <TabsTrigger value="rejected" className="w-full text-xs sm:text-sm">Rejected</TabsTrigger>
               </TabsList>
 
               {['all', 'pending', 'approved', 'rejected'].map((status) => (

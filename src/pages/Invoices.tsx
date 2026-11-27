@@ -20,7 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Label } from '@/components/ui/label';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
-import { sendTaskCommentNotification } from '@/utils/whatsapp';
+import { buildAppUrl, sendTaskCommentNotification } from '@/utils/whatsapp';
 
 interface SearchableSelectOption {
   value: string;
@@ -248,7 +248,7 @@ const Invoices = () => {
             commenterName: user?.user_metadata?.full_name || 'System',
             taskTitle: `Invoice ${chatJob.invoice_no}`,
             comment: newComment,
-            taskLink: window.location.href,
+            taskLink: buildAppUrl('/invoices'),
             isMention: true
           });
         }
@@ -350,34 +350,34 @@ const Invoices = () => {
 
   return (
     <Layout>
-      <div className="space-y-6 animate-in fade-in duration-500">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white/50 backdrop-blur-sm p-6 rounded-xl border border-border/50 shadow-sm">
+      <div className="space-y-5 sm:space-y-6 animate-fade-in">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card p-5 sm:p-6 rounded-2xl border border-border/80 shadow-sm">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 bg-clip-text text-transparent">Invoices</h1>
-            <p className="text-muted-foreground mt-1">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">Invoices</h1>
+            <p className="text-sm sm:text-base text-muted-foreground mt-1">
               Manage and view system generated invoices.
             </p>
           </div>
           {hasAccess('invoices') && (
-            <Button onClick={() => setCreateInvoiceOpen(true)} className="w-full sm:w-auto shadow-md">
-              <Plus className="w-4 h-4 mr-2" />
+            <Button onClick={() => setCreateInvoiceOpen(true)} className="w-full sm:w-auto">
+              <Plus className="w-4 h-4" />
               Create Invoice
             </Button>
           )}
         </div>
 
-        <Card className="border-border/50 shadow-md overflow-hidden rounded-xl">
-          <CardHeader className="bg-slate-50/50 border-b border-border/50 pb-4">
+        <Card data-tour="invoices-directory" className="overflow-hidden">
+          <CardHeader className="bg-surface-container/50 border-b border-border/70 pb-4">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <div>
                 <CardTitle className="text-xl">Invoice Directory</CardTitle>
                 <CardDescription>View and download standard PDF invoices.</CardDescription>
               </div>
               <div className="relative w-full sm:w-72">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
                   placeholder="Search invoices..."
-                  className="pl-9 bg-white shadow-sm"
+                  className="pl-10 rounded-full"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
@@ -385,46 +385,41 @@ const Invoices = () => {
             </div>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader className="bg-slate-100/80 sticky top-0">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="font-semibold text-slate-700">Date</TableHead>
-                    <TableHead className="font-semibold text-slate-700">Invoice No</TableHead>
-                    <TableHead className="font-semibold text-slate-700">Job No</TableHead>
-                    <TableHead className="font-semibold text-slate-700">Customer</TableHead>
-                    <TableHead className="font-semibold text-slate-700">Category</TableHead>
-                    <TableHead className="font-semibold text-slate-700 text-right">Amount</TableHead>
-                    <TableHead className="font-semibold text-slate-700 text-center">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isLoading ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="h-64 text-center">
-                        <div className="flex flex-col items-center justify-center text-muted-foreground">
-                          <Loader2 className="w-8 h-8 animate-spin mb-2 text-primary" />
-                          <p>Fetching invoices...</p>
-                        </div>
-                      </TableCell>
+            {isLoading ? (
+              <div className="flex flex-col items-center justify-center py-16 px-4 text-center text-muted-foreground">
+                <Loader2 className="w-8 h-8 animate-spin mb-2 text-primary" />
+                <p>Fetching invoices...</p>
+              </div>
+            ) : invoicesData.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-14 px-4 text-center text-muted-foreground">
+                <FileText className="w-10 h-10 mb-2 opacity-40" />
+                <p className="text-sm sm:text-base">No invoices found matching your search.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader className="sticky top-0">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Date</TableHead>
+                      <TableHead>Invoice No</TableHead>
+                      <TableHead>Job No</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead>Category</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                      <TableHead className="text-center">Actions</TableHead>
                     </TableRow>
-                  ) : invoicesData.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
-                        No invoices found matching your search.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    invoicesData.map((row: any) => (
-                      <TableRow key={row.id} className="hover:bg-slate-50 transition-colors">
-                        <TableCell className="font-medium text-slate-600 whitespace-nowrap">{row.date}</TableCell>
+                  </TableHeader>
+                  <TableBody>
+                    {invoicesData.map((row: any) => (
+                      <TableRow key={row.id}>
+                        <TableCell className="font-medium text-muted-foreground whitespace-nowrap">{row.date}</TableCell>
                         <TableCell className="font-bold text-primary whitespace-nowrap">{row.invoice_no}</TableCell>
                         <TableCell className="whitespace-nowrap">{row.job_number}</TableCell>
-                        <TableCell className="whitespace-pre-wrap text-sm text-slate-600">{row.customer_name}</TableCell>
+                        <TableCell className="whitespace-pre-wrap text-sm text-muted-foreground">{row.customer_name}</TableCell>
                         <TableCell className="whitespace-nowrap">
                           <Badge variant="outline">{row.category}</Badge>
                         </TableCell>
-                        <TableCell className="whitespace-nowrap font-medium text-right text-emerald-600">{row.amount}</TableCell>
+                        <TableCell className="whitespace-nowrap font-medium text-right text-emerald-600 dark:text-emerald-400">{row.amount}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
                             <Button variant="outline" size="sm" onClick={() => openChat(row.original_job)}>
@@ -442,11 +437,11 @@ const Invoices = () => {
                           </div>
                         </TableCell>
                       </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
           </CardContent>
         </Card>
 

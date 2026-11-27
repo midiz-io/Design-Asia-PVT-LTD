@@ -1,7 +1,7 @@
 // Service Worker for TaskVision PWA
 // Provides offline-first shell, runtime caching, background sync and push notifications.
 
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v5';
 const SHELL_CACHE = `taskvision-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `taskvision-runtime-${CACHE_VERSION}`;
 
@@ -81,8 +81,17 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Ignore non-HTTP(s) and analytics requests
-  if (!url.protocol.startsWith('http')) {
+  // Ignore non-HTTP(s), localhost dev servers, and Vite HMR module paths
+  if (
+    !url.protocol.startsWith('http') ||
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
+    url.pathname.startsWith('/@vite') ||
+    url.pathname.startsWith('/@react-refresh') ||
+    url.pathname.startsWith('/@fs') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/')
+  ) {
     return;
   }
 
@@ -92,8 +101,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets: JS, CSS, images, fonts
-  if (/\.(?:js|css|png|jpg|jpeg|gif|svg|webp|ico|ttf|woff2?)$/i.test(url.pathname)) {
+  // Static assets: JS, CSS, images, fonts & Google Fonts stylesheets
+  if (
+    url.hostname === 'fonts.googleapis.com' ||
+    url.hostname === 'fonts.gstatic.com' ||
+    /\.(?:js|css|png|jpg|jpeg|gif|svg|webp|ico|ttf|woff2?)$/i.test(url.pathname)
+  ) {
     event.respondWith(handleAssetRequest(event));
     return;
   }

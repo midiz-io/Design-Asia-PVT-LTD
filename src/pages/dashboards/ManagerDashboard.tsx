@@ -134,7 +134,7 @@ const ManagerDashboard = () => {
     }
   };
 
-  if (dataLoading) {
+  if (!data && dataLoading) {
     return (
       <Layout>
         <DashboardSkeleton role="manager" />
@@ -290,15 +290,14 @@ const ManagerDashboard = () => {
 
           <Dialog open={overdueDialogOpen} onOpenChange={setOverdueDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-red-50/50 dark:bg-red-900/20 border-red-200/50 dark:border-red-800/50">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-xs sm:text-sm font-bold text-red-600">Overdue Tasks</CardTitle>
-                  <AlertCircle className="h-4 w-4 text-red-600" />
+              <Card className="hover:shadow-md hover:border-destructive/40 transition-all cursor-pointer">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <CardTitle className="text-xs sm:text-sm font-semibold text-destructive">Overdue Tasks</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="text-xl sm:text-2xl font-bold text-red-700">{stats.overdueTasks}</div>
-                  <p className="text-xs text-red-600 font-medium whitespace-nowrap">
-                    Critical team attention
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl font-bold text-destructive">{stats.overdueTasks}</div>
+                  <p className="text-xs text-destructive/90 font-medium">
+                    Attention needed
                   </p>
                 </CardContent>
               </Card>

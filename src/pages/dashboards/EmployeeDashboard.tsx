@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import Layout from '@/components/Layout';
+import { MaterialIcon } from '@/components/ui/material-icon';
 import Alert from '@/utils/alert';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
@@ -166,7 +167,7 @@ const EmployeeDashboard = () => {
     }
   };
 
-  if (dataLoading) {
+  if (!data && dataLoading) {
     return (
       <Layout>
         <DashboardSkeleton role="employee" />
@@ -184,12 +185,12 @@ const EmployeeDashboard = () => {
             <p className="text-sm sm:text-base text-muted-foreground">Welcome back! Here's what's happening with your tasks and activities.</p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2">
-            <Button onClick={() => navigate('/tasks')} variant="outline" className="w-full sm:w-auto">
-              <CheckCircle2 className="w-4 h-4 mr-2" />
+            <Button onClick={() => navigate('/tasks')} className="w-full sm:w-auto">
+              <MaterialIcon name="task_alt" size={19} />
               View All Tasks
             </Button>
             <Button onClick={() => navigate('/petty-cash')} variant="outline" className="w-full sm:w-auto">
-              <DollarSign className="w-4 h-4 mr-2" />
+              <MaterialIcon name="account_balance_wallet" size={19} />
               Submit Expense
             </Button>
           </div>
@@ -199,17 +200,21 @@ const EmployeeDashboard = () => {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
           <Dialog open={totalDialogOpen} onOpenChange={setTotalDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-xs sm:text-sm font-medium">My Tasks</CardTitle>
-                  <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
+              <Card className="hover:shadow-md hover:border-primary/40 transition-all cursor-pointer">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium text-muted-foreground">My Tasks</CardTitle>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-primary-container text-primary shrink-0">
+                      <MaterialIcon name="task_alt" size={18} filled />
+                    </span>
+                  </div>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="text-xl sm:text-2xl font-bold">{stats.myTasks}</div>
-                  <div className="flex flex-col sm:flex-row sm:items-center space-y-1 sm:space-y-0 sm:space-x-2 text-xs sm:text-sm text-muted-foreground">
-                    <span>{stats.completedTasks} completed</span>
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold">{stats.myTasks}</div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-1.5 text-xs text-muted-foreground">
+                    <span>{stats.completedTasks} done</span>
                     <span className="hidden sm:inline">•</span>
-                    <span>{stats.notStartedTasks} not started</span>
+                    <span>{stats.notStartedTasks} pending</span>
                   </div>
                 </CardContent>
               </Card>
@@ -305,16 +310,18 @@ const EmployeeDashboard = () => {
 
           <Dialog open={incompleteDialogOpen} onOpenChange={setIncompleteDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-blue-50/50 dark:bg-blue-900/20 border-blue-200/50 dark:border-blue-800/50">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-xs sm:text-sm font-bold text-blue-600">Incomplete Tasks</CardTitle>
-                  <Target className="h-4 w-4 text-blue-500" />
+              <Card className="hover:shadow-md hover:border-primary/40 transition-all cursor-pointer">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium text-primary">Incomplete</CardTitle>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-100 dark:bg-blue-950/60 text-primary shrink-0">
+                      <MaterialIcon name="pending_actions" size={18} filled />
+                    </span>
+                  </div>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="text-xl sm:text-2xl font-bold text-blue-600">{stats.incompleteTasks}</div>
-                  <p className="text-xs text-muted-foreground font-medium">
-                    Total active workload
-                  </p>
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-primary">{stats.incompleteTasks}</div>
+                  <p className="text-xs text-muted-foreground">Active workload</p>
                 </CardContent>
               </Card>
             </DialogTrigger>
@@ -448,15 +455,19 @@ const EmployeeDashboard = () => {
 
           <Dialog open={overdueDialogOpen} onOpenChange={setOverdueDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-red-50/50 dark:bg-red-900/20 border-red-200/50 dark:border-red-800/50">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-xs sm:text-sm font-bold text-red-600">Overdue Tasks</CardTitle>
-                  <AlertCircle className="h-4 w-4 text-red-600" />
+              <Card className="hover:shadow-md hover:border-destructive/40 transition-all cursor-pointer">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium text-destructive">Overdue</CardTitle>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-destructive-light text-destructive shrink-0">
+                      <MaterialIcon name="warning" size={18} filled />
+                    </span>
+                  </div>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="text-xl sm:text-2xl font-bold text-red-700">{stats.overdueTasks}</div>
-                  <p className="text-xs text-red-600 font-medium whitespace-nowrap">
-                    Critical attention required
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-destructive">{stats.overdueTasks}</div>
+                  <p className="text-xs text-destructive/90 font-medium">
+                    Attention required
                   </p>
                 </CardContent>
               </Card>
@@ -590,16 +601,18 @@ const EmployeeDashboard = () => {
 
           <Dialog open={urgentDialogOpen} onOpenChange={setUrgentDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-red-50/50 dark:bg-red-900/20 border-red-200/50 dark:border-red-800/50">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-xs sm:text-sm font-medium text-destructive">Urgent Tasks</CardTitle>
-                  <AlertCircle className="h-4 w-4 text-destructive" />
+              <Card className="hover:shadow-md hover:border-destructive/40 transition-all cursor-pointer">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium text-destructive">Urgent</CardTitle>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-destructive-light text-destructive shrink-0">
+                      <MaterialIcon name="priority_high" size={18} filled />
+                    </span>
+                  </div>
                 </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="text-xl sm:text-2xl font-bold text-destructive">{stats.urgentTasks}</div>
-                  <p className="text-xs text-muted-foreground">
-                    Requires immediate attention
-                  </p>
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-destructive">{stats.urgentTasks}</div>
+                  <p className="text-xs text-muted-foreground">Immediate focus</p>
                 </CardContent>
               </Card>
             </DialogTrigger>

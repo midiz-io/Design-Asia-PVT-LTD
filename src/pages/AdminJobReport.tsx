@@ -1,17 +1,14 @@
 import React, { useState, useMemo } from 'react';
+import Layout from '@/components/Layout';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { FileSpreadsheet, FileText, Search, Loader2, ArrowLeft } from 'lucide-react';
-import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
 import { useJobs } from '@/hooks/useJobs';
 import { format } from "date-fns";
 import { useNavigate } from 'react-router-dom';
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -75,6 +72,10 @@ const AdminJobReport = () => {
       const dataToExport = category === 'ALL' ? formattedData : groupedData[category as keyof typeof groupedData] || [];
       if (dataToExport.length === 0) return;
 
+      const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+        import('exceljs'),
+        import('file-saver'),
+      ]);
       const workbook = new ExcelJS.Workbook();
       const sheetName = category === 'ALL' ? 'Job Master Report' : `${category} Report`;
       const worksheet = workbook.addWorksheet(sheetName);
@@ -166,9 +167,13 @@ const AdminJobReport = () => {
     }
   };
 
-  const exportToPDF = (category: string) => {
+  const exportToPDF = async (category: string) => {
     const dataToExport = category === 'ALL' ? formattedData : groupedData[category as keyof typeof groupedData] || [];
     if (dataToExport.length === 0) return;
+    const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable'),
+    ]);
     const doc = new jsPDF('landscape');
     
     doc.setFontSize(16);
@@ -227,20 +232,20 @@ const AdminJobReport = () => {
   const renderTable = (data: any[]) => (
     <div className="overflow-x-auto">
       <Table>
-        <TableHeader className="bg-slate-100/80 sticky top-0">
+        <TableHeader className="sticky top-0">
           <TableRow className="hover:bg-transparent">
-            <TableHead className="font-semibold text-slate-700">Date</TableHead>
-            <TableHead className="font-semibold text-slate-700">Job Number</TableHead>
-            <TableHead className="font-semibold text-slate-700">Client Name</TableHead>
-            <TableHead className="font-semibold text-slate-700">Sales Person</TableHead>
-            <TableHead className="font-semibold text-slate-700 min-w-[250px]">Job Description</TableHead>
-            <TableHead className="font-semibold text-slate-700">Started</TableHead>
-            <TableHead className="font-semibold text-slate-700">Completed</TableHead>
-            <TableHead className="font-semibold text-slate-700 text-right">Quotation Value</TableHead>
-            <TableHead className="font-semibold text-slate-700">Invoice No</TableHead>
-            <TableHead className="font-semibold text-slate-700 text-right">Invoice Amount</TableHead>
-            <TableHead className="font-semibold text-slate-700 text-right">Advance</TableHead>
-            <TableHead className="font-semibold text-slate-700 text-center">Status</TableHead>
+            <TableHead>Date</TableHead>
+            <TableHead>Job Number</TableHead>
+            <TableHead>Client Name</TableHead>
+            <TableHead>Sales Person</TableHead>
+            <TableHead className="min-w-[240px]">Job Description</TableHead>
+            <TableHead>Started</TableHead>
+            <TableHead>Completed</TableHead>
+            <TableHead className="text-right">Quotation Value</TableHead>
+            <TableHead>Invoice No</TableHead>
+            <TableHead className="text-right">Invoice Amount</TableHead>
+            <TableHead className="text-right">Advance</TableHead>
+            <TableHead className="text-center">Status</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -261,16 +266,16 @@ const AdminJobReport = () => {
             </TableRow>
           ) : (
             data.map((row: any) => (
-              <TableRow key={row.id} className="hover:bg-slate-50 transition-colors">
-                <TableCell className="font-medium text-slate-600 whitespace-nowrap">{row.date}</TableCell>
+              <TableRow key={row.id}>
+                <TableCell className="font-medium text-muted-foreground whitespace-nowrap">{row.date}</TableCell>
                 <TableCell className="font-bold text-primary whitespace-nowrap">{row.jobNumber}</TableCell>
                 <TableCell className="whitespace-nowrap">{row.clientName}</TableCell>
                 <TableCell className="whitespace-nowrap">{row.salesPerson}</TableCell>
-                <TableCell className="whitespace-pre-wrap text-sm text-slate-600">{row.jobDescription}</TableCell>
-                <TableCell className="whitespace-nowrap text-slate-600">{row.jobStartedDay}</TableCell>
-                <TableCell className="whitespace-nowrap text-slate-600">{row.jobCompletedDay}</TableCell>
+                <TableCell className="whitespace-pre-wrap text-sm text-muted-foreground">{row.jobDescription}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">{row.jobStartedDay}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">{row.jobCompletedDay}</TableCell>
                 <TableCell className="whitespace-nowrap font-medium text-right">{row.quotationValue}</TableCell>
-                <TableCell className="whitespace-nowrap text-slate-400 italic">{row.invoiceNo}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground italic">{row.invoiceNo}</TableCell>
                 <TableCell className="whitespace-nowrap font-medium text-right">{row.amount}</TableCell>
                 <TableCell className="whitespace-nowrap font-medium text-right">{row.advance}</TableCell>
                 <TableCell className="text-center">{renderStatusBadge(row.status)}</TableCell>
@@ -283,26 +288,27 @@ const AdminJobReport = () => {
   );
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white/50 backdrop-blur-sm p-6 rounded-xl border border-border/50 shadow-sm">
+    <Layout>
+    <div className="space-y-5 sm:space-y-6 animate-fade-in">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card p-5 sm:p-6 rounded-2xl border border-border/80 shadow-sm">
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="rounded-full mr-1 hover:bg-slate-200/50">
+          <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="rounded-full mr-1">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
-            <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 bg-clip-text text-transparent">Job Master Report</h1>
-            <p className="text-muted-foreground mt-1">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">Job Master Report</h1>
+            <p className="text-sm sm:text-base text-muted-foreground mt-1">
               Real-time analysis and export of all job records.
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <Button onClick={() => { setExportType('excel'); setExportDialogOpen(true); }} variant="outline" className="gap-2 shadow-sm hover:shadow transition-all" disabled={isLoading || formattedData.length === 0}>
-            <FileSpreadsheet className="w-4 h-4 text-green-600" />
+        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <Button onClick={() => { setExportType('excel'); setExportDialogOpen(true); }} variant="outline" className="flex-1 sm:flex-initial gap-2" disabled={isLoading || formattedData.length === 0}>
+            <FileSpreadsheet className="w-4 h-4 text-success" />
             <span className="hidden sm:inline">Export Excel</span>
             <span className="sm:hidden">Excel</span>
           </Button>
-          <Button onClick={() => { setExportType('pdf'); setExportDialogOpen(true); }} className="gap-2 shadow-sm hover:shadow transition-all" disabled={isLoading || formattedData.length === 0}>
+          <Button onClick={() => { setExportType('pdf'); setExportDialogOpen(true); }} className="flex-1 sm:flex-initial gap-2" disabled={isLoading || formattedData.length === 0}>
             <FileText className="w-4 h-4" />
             <span className="hidden sm:inline">Export PDF</span>
             <span className="sm:hidden">PDF</span>
@@ -310,18 +316,18 @@ const AdminJobReport = () => {
         </div>
       </div>
 
-      <Card className="border-border/50 shadow-md overflow-hidden rounded-xl">
-        <CardHeader className="bg-slate-50/50 border-b border-border/50 pb-4">
+      <Card className="overflow-hidden">
+        <CardHeader className="bg-surface-container/50 border-b border-border/70 pb-4">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <CardTitle className="text-xl">Jobs Overview</CardTitle>
               <CardDescription>Comprehensive database of all company jobs</CardDescription>
             </div>
             <div className="relative w-full sm:w-72">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search jobs..."
-                className="pl-9 bg-white shadow-sm"
+                className="pl-10 rounded-full"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -330,8 +336,8 @@ const AdminJobReport = () => {
         </CardHeader>
         <CardContent className="p-4">
           <Accordion type="multiple" defaultValue={['DA', 'TB', 'AI']} className="w-full space-y-4">
-            <AccordionItem value="DA" className="border rounded-lg bg-white overflow-hidden shadow-sm">
-              <AccordionTrigger className="px-4 py-3 bg-slate-50 hover:bg-slate-100 font-semibold text-lg text-slate-800 transition-colors">
+            <AccordionItem value="DA" className="border rounded-2xl bg-card overflow-hidden shadow-sm">
+              <AccordionTrigger className="px-4 py-3.5 bg-surface-container/50 hover:bg-surface-container font-display font-semibold text-base sm:text-lg text-foreground transition-colors">
                 <div className="flex items-center gap-2">
                   <span>Design Asia (DA)</span>
                   <Badge variant="secondary" className="ml-2">{groupedData.DA.length}</Badge>
@@ -342,8 +348,8 @@ const AdminJobReport = () => {
               </AccordionContent>
             </AccordionItem>
 
-            <AccordionItem value="TB" className="border rounded-lg bg-white overflow-hidden shadow-sm">
-              <AccordionTrigger className="px-4 py-3 bg-slate-50 hover:bg-slate-100 font-semibold text-lg text-slate-800 transition-colors">
+            <AccordionItem value="TB" className="border rounded-2xl bg-card overflow-hidden shadow-sm">
+              <AccordionTrigger className="px-4 py-3.5 bg-surface-container/50 hover:bg-surface-container font-display font-semibold text-base sm:text-lg text-foreground transition-colors">
                 <div className="flex items-center gap-2">
                   <span>Top Bass (TB)</span>
                   <Badge variant="secondary" className="ml-2">{groupedData.TB.length}</Badge>
@@ -354,8 +360,8 @@ const AdminJobReport = () => {
               </AccordionContent>
             </AccordionItem>
 
-            <AccordionItem value="AI" className="border rounded-lg bg-white overflow-hidden shadow-sm">
-              <AccordionTrigger className="px-4 py-3 bg-slate-50 hover:bg-slate-100 font-semibold text-lg text-slate-800 transition-colors">
+            <AccordionItem value="AI" className="border rounded-2xl bg-card overflow-hidden shadow-sm">
+              <AccordionTrigger className="px-4 py-3.5 bg-surface-container/50 hover:bg-surface-container font-display font-semibold text-base sm:text-lg text-foreground transition-colors">
                 <div className="flex items-center gap-2">
                   <span>Alusion (AI)</span>
                   <Badge variant="secondary" className="ml-2">{groupedData.AI.length}</Badge>
@@ -377,7 +383,7 @@ const AdminJobReport = () => {
               Which category's report would you like to export?
             </DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-4 py-4">
+          <div className="grid grid-cols-2 gap-3 py-4">
             <Button variant="outline" onClick={() => handleExport('DA')}>Design Asia (DA)</Button>
             <Button variant="outline" onClick={() => handleExport('TB')}>Top Bass (TB)</Button>
             <Button variant="outline" onClick={() => handleExport('AI')}>Alusion (AI)</Button>
@@ -386,6 +392,7 @@ const AdminJobReport = () => {
         </DialogContent>
       </Dialog>
     </div>
+    </Layout>
   );
 };
 

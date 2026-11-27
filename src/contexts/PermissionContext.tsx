@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -46,7 +46,9 @@ interface PermissionContextType {
   refreshPermissions: () => Promise<void>;
 }
 
-const PermissionContext = createContext<PermissionContextType | undefined>(undefined);
+const PermissionContext: React.Context<PermissionContextType | undefined> =
+  ((globalThis as any).__DAG_PERMISSION_CONTEXT__ as React.Context<PermissionContextType | undefined> | undefined) ??
+  ((globalThis as any).__DAG_PERMISSION_CONTEXT__ = createContext<PermissionContextType | undefined>(undefined));
 
 export const usePermissions = () => {
   const context = useContext(PermissionContext);
@@ -61,7 +63,7 @@ interface PermissionProviderProps {
 }
 
 export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children }) => {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, loading: authLoading } = useAuth();
   
   // Try to load cached permissions synchronously on initialization to avoid flashing loader
   const [permissions, setPermissions] = useState<Permission[]>(() => {
@@ -89,12 +91,19 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
   });
 
   const navigate = useNavigate();
+  const fetchedUserIdRef = useRef<string | null>(null);
 
-  const fetchPermissions = async () => {
+  const fetchPermissions = async (force = false) => {
     if (!user?.id) {
+      fetchedUserIdRef.current = null;
       setPermissions([]);
       setLoading(false);
       localStorage.removeItem('taskvision_user_id');
+      return;
+    }
+
+    if (!force && fetchedUserIdRef.current === user.id) {
+      setLoading(false);
       return;
     }
 
@@ -115,6 +124,7 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
       }
 
       const permissionsList = (data || []) as Permission[];
+      fetchedUserIdRef.current = user.id;
       setPermissions(permissionsList);
       
       // Save permissions to cache
@@ -122,7 +132,9 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
       localStorage.setItem(`taskvision_permissions_${user.id}`, JSON.stringify(permissionsList));
     } catch (error: any) {
       console.error('Error fetching permissions:', error);
-      setPermissions([]);
+      if (!cached) {
+        setPermissions([]);
+      }
     } finally {
       setLoading(false);
     }
@@ -130,7 +142,7 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
 
   const refreshPermissions = async () => {
     setLoading(true);
-    await fetchPermissions();
+    await fetchPermissions(true);
   };
 
   useEffect(() => {
@@ -211,29 +223,39 @@ export const PermissionProvider: React.FC<PermissionProviderProps> = ({ children
   };
 
   const checkAccessAndNavigate = (resource: ResourceType): boolean => {
-    // Don't check access while permissions are still loading
-    if (loading) {
+    // Don't check access while auth or permissions are still loading
+    if (authLoading || loading) {
       return true; // Allow render while loading
     }
-    
+
+    if (!user) {
+      const currentPath = `${window.location.pathname}${window.location.search}`;
+      if (currentPath && currentPath !== '/' && !currentPath.startsWith('/auth')) {
+        sessionStorage.setItem('taskvision_post_login_redirect', currentPath);
+      }
+      navigate('/auth', { replace: true });
+      return false;
+    }
+
     if (!hasAccess(resource)) {
       navigate('/dashboard');
       return false;
     }
-    
+
     return true;
   };
 
-  const value: PermissionContextType = {
+  const value: PermissionContextType = useMemo(() => ({
     permissions,
-    loading,
+    loading: authLoading || loading,
     hasPermission,
     canView,
     canEdit,
     hasAccess,
     checkAccessAndNavigate,
     refreshPermissions,
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [permissions, authLoading, loading, isAdmin, user?.id]);
 
   return (
     <PermissionContext.Provider value={value}>

@@ -98,14 +98,17 @@ export default defineConfig(({ mode }) => ({
         manualChunks: {
           vendor: ['react', 'react-dom'],
           router: ['react-router-dom'],
-          ui: ['@radix-ui/react-dialog', '@radix-ui/react-dropdown-menu', '@radix-ui/react-select'],
-          utils: ['@tanstack/react-query', 'lucide-react'],
+          supabase: ['@supabase/supabase-js'],
+          ui: ['@radix-ui/react-dialog', '@radix-ui/react-dropdown-menu', '@radix-ui/react-select', '@radix-ui/react-tabs', '@radix-ui/react-popover'],
+          utils: ['@tanstack/react-query', 'lucide-react', 'date-fns'],
           maps: ['leaflet', 'react-leaflet', 'maplibre-gl'],
           charts: ['recharts'],
-          reports: ['jspdf', 'jspdf-autotable', 'exceljs']
+          pdf: ['jspdf', 'jspdf-autotable'],
+          excel: ['exceljs', 'file-saver']
         }
       }
     },
+    cssCodeSplit: true,
     // Optimize for PWA
     chunkSizeWarningLimit: 1000,
     assetsInlineLimit: 4096

@@ -476,7 +476,7 @@ const Inventory = () => {
         </div>
 
         {/* Summary Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div data-tour="inventory-summary" className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
           <Card className="border-l-4 border-l-primary">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-muted-foreground">Total Items</CardTitle>
@@ -515,12 +515,12 @@ const Inventory = () => {
         </div>
 
         <Tabs defaultValue="items" className="w-full">
-          <TabsList>
-            <TabsTrigger value="items">Items</TabsTrigger>
-            <TabsTrigger value="locations">Locations ({locations.length})</TabsTrigger>
-            <TabsTrigger value="movements">Movements</TabsTrigger>
-            <TabsTrigger value="alerts">
-              Alerts {alerts.length > 0 && <Badge className="ml-2" variant="destructive">{alerts.length}</Badge>}
+          <TabsList className="grid grid-cols-2 sm:inline-flex h-auto w-full sm:w-auto rounded-2xl sm:rounded-full p-1 gap-1">
+            <TabsTrigger value="items" className="w-full sm:w-auto text-xs sm:text-sm">Items</TabsTrigger>
+            <TabsTrigger value="locations" className="w-full sm:w-auto text-xs sm:text-sm">Locations ({locations.length})</TabsTrigger>
+            <TabsTrigger value="movements" className="w-full sm:w-auto text-xs sm:text-sm">Movements</TabsTrigger>
+            <TabsTrigger value="alerts" className="w-full sm:w-auto text-xs sm:text-sm">
+              Alerts {alerts.length > 0 && <Badge className="ml-1.5" variant="destructive">{alerts.length}</Badge>}
             </TabsTrigger>
           </TabsList>
 

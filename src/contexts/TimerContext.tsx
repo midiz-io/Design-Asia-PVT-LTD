@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -22,7 +22,9 @@ interface TimerContextType {
   stopTimer: (taskId: string) => Promise<void>;
 }
 
-const TimerContext = createContext<TimerContextType | undefined>(undefined);
+const TimerContext: React.Context<TimerContextType | undefined> =
+  ((globalThis as any).__DAG_TIMER_CONTEXT__ as React.Context<TimerContextType | undefined> | undefined) ??
+  ((globalThis as any).__DAG_TIMER_CONTEXT__ = createContext<TimerContextType | undefined>(undefined));
 
 const INITIAL_TIMER_STATE = (taskId: string): TimerState => ({
   taskId,
@@ -383,12 +385,18 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
     };
 
     loadRunningTimers();
-    
-    // Refresh running timers periodically to ensure sync
-    const refreshInterval = setInterval(loadRunningTimers, 5000); // Every 5 seconds
-    
-    return () => clearInterval(refreshInterval);
-  }, [user]);
+
+    // Lightweight background reconciliation every 60s without forcing refresh on tab return
+    const refreshInterval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadRunningTimers();
+      }
+    }, 60_000);
+
+    return () => {
+      clearInterval(refreshInterval);
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user) return;
@@ -535,20 +543,24 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
         channelRef.current = null;
       }
     };
-  }, [user]);
+  }, [user?.id]);
+
+  const contextValue = useMemo(
+    () => ({
+      getTimerState,
+      getTotalSeconds,
+      getFormattedTime,
+      getRemainingTime,
+      isTimerRunning,
+      startTimer,
+      stopTimer,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [timers, spentSecondsMap, user],
+  );
 
   return (
-    <TimerContext.Provider
-      value={{
-        getTimerState,
-        getTotalSeconds,
-        getFormattedTime,
-        getRemainingTime,
-        isTimerRunning,
-        startTimer,
-        stopTimer,
-      }}
-    >
+    <TimerContext.Provider value={contextValue}>
       {children}
     </TimerContext.Provider>
   );

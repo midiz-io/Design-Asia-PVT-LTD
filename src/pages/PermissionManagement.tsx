@@ -93,11 +93,14 @@ const PermissionManagement = () => {
         </div>
 
         <Tabs value={selectedRole} onValueChange={(value) => setSelectedRole(value as UserRole)}>
-          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
+          <TabsList
+            data-tour="permissions-tabs"
+            className="grid w-full grid-cols-2 sm:grid-cols-4 h-auto rounded-2xl sm:rounded-full p-1.5 gap-1"
+          >
             {roles.map(role => (
-              <TabsTrigger key={role} value={role}>
-                <Users className="w-4 h-4 mr-2" />
-                {ROLE_LABELS[role]}
+              <TabsTrigger key={role} value={role} className="w-full text-xs sm:text-sm">
+                <Users className="w-4 h-4 mr-1.5 shrink-0" />
+                <span className="truncate">{ROLE_LABELS[role]}</span>
               </TabsTrigger>
             ))}
           </TabsList>
@@ -121,19 +124,19 @@ const PermissionManagement = () => {
                     ) : (
                       <Accordion type="single" collapsible className="w-full">
                         {usersByRole(role).map(roleUser => (
-                          <AccordionItem key={roleUser.id} value={roleUser.id} className="border rounded-lg mb-2 overflow-hidden bg-white">
-                            <AccordionTrigger className="px-4 py-3 hover:bg-slate-50 hover:no-underline">
-                              <div className="flex items-center gap-3">
-                                <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-semibold">
+                          <AccordionItem key={roleUser.id} value={roleUser.id} className="border rounded-2xl mb-3 overflow-hidden bg-card">
+                            <AccordionTrigger className="px-4 py-3.5 hover:bg-surface-container/60 hover:no-underline">
+                              <div className="flex items-center gap-3 min-w-0 flex-1 pr-2">
+                                <div className="h-9 w-9 shrink-0 rounded-full bg-primary-container flex items-center justify-center text-primary font-display font-semibold">
                                   {roleUser.full_name.charAt(0).toUpperCase()}
                                 </div>
-                                <div className="text-left">
-                                  <p className="font-semibold text-sm">{roleUser.full_name}</p>
-                                  <p className="text-xs text-muted-foreground">{roleUser.email || roleUser.phone || 'No contact info'}</p>
+                                <div className="text-left min-w-0 flex-1">
+                                  <p className="font-semibold text-sm text-foreground truncate">{roleUser.full_name}</p>
+                                  <p className="text-xs text-muted-foreground truncate">{roleUser.email || roleUser.phone || 'No contact info'}</p>
                                 </div>
                               </div>
                             </AccordionTrigger>
-                            <AccordionContent className="px-4 py-4 bg-slate-50/50 border-t">
+                            <AccordionContent className="px-4 py-4 bg-surface-container/35 border-t">
                                <div className="grid gap-3 sm:gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
                                   {resources.map(resource => {
                                       const currentPermission = getPermissionForUser(roleUser.id, role, resource);
@@ -141,10 +144,10 @@ const PermissionManagement = () => {
 
                                       const containerClasses =
                                         currentPermission === 'no_access'
-                                          ? 'p-3 border rounded-lg bg-red-50 border-red-200'
+                                          ? 'p-3.5 border rounded-xl bg-destructive-light/60 border-destructive/25'
                                           : currentPermission === 'view_only'
-                                            ? 'p-3 border rounded-lg bg-amber-50 border-amber-200'
-                                            : 'p-3 border rounded-lg bg-primary/5 border-primary/20';
+                                            ? 'p-3.5 border rounded-xl bg-warning-light/60 border-warning/30'
+                                            : 'p-3.5 border rounded-xl bg-primary-container/35 border-primary/20';
 
                                       return (
                                         <div key={resource} className={`flex flex-col gap-2 ${containerClasses}`}>

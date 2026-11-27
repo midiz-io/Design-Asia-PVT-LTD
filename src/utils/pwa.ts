@@ -15,24 +15,41 @@ export class PWAManager {
 
   public async init() {
     if ('serviceWorker' in navigator) {
-      try {
-        this.registration = await navigator.serviceWorker.register('/sw.js');
-        console.log('Service Worker registered successfully:', this.registration);
-
-        // Listen for updates
-        this.registration.addEventListener('updatefound', () => {
-          const newWorker = this.registration?.installing;
-          if (newWorker) {
-            newWorker.addEventListener('statechange', () => {
-              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                // New content is available, show update notification
-                this.showUpdateNotification();
-              }
-            });
+      // Never register the PWA Service Worker during Vite local development;
+      // unregister any stale dev worker so HMR chunks are never mismatched.
+      if (import.meta.env.DEV) {
+        try {
+          const registrations = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(registrations.map((reg) => reg.unregister()));
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(
+              keys.filter((k) => k.startsWith('taskvision-')).map((k) => caches.delete(k)),
+            );
           }
-        });
-      } catch (error) {
-        console.error('Service Worker registration failed:', error);
+        } catch {
+          // ignore dev SW cleanup errors
+        }
+      } else {
+        try {
+          this.registration = await navigator.serviceWorker.register('/sw.js');
+          console.log('Service Worker registered successfully:', this.registration);
+
+          // Listen for updates
+          this.registration.addEventListener('updatefound', () => {
+            const newWorker = this.registration?.installing;
+            if (newWorker) {
+              newWorker.addEventListener('statechange', () => {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  // New content is available, show update notification
+                  this.showUpdateNotification();
+                }
+              });
+            }
+          });
+        } catch (error) {
+          console.error('Service Worker registration failed:', error);
+        }
       }
     }
 

@@ -33,7 +33,7 @@ import CameraCapture from '@/components/CameraCapture';
 import ProofUploadDialog from '@/components/ProofUploadDialog';
 import { downloadTasksInvoiceSvg } from '@/utils/svgInvoice';
 import { downloadTasksInvoicePngPortrait, downloadTasksInvoicePngLandscape } from '@/utils/pngInvoice';
-import { sendTaskAssignmentNotification, sendTaskApprovalRequestNotification, sendTaskCommentNotification, sendEmployeeSelfTaskNotification, sendSupervisorTaskCompletionNotification, sendTaskClarificationRequestNotification, uploadImageToGeekHirusha } from '@/utils/whatsapp';
+import { buildTaskLink, sendTaskAssignmentNotification, sendTaskApprovalRequestNotification, sendTaskCommentNotification, sendEmployeeSelfTaskNotification, sendSupervisorTaskCompletionNotification, sendTaskClarificationRequestNotification, uploadImageToGeekHirusha } from '@/utils/whatsapp';
 import { useTasks } from '@/hooks/useTasks';
 import { TasksSkeleton } from '@/components/skeletons/TasksSkeleton';
 import { useQueryClient } from '@tanstack/react-query';
@@ -391,9 +391,9 @@ const Tasks = () => {
 
   const getTaskUrl = (taskId: string) => `/tasks?taskId=${taskId}`;
 
-  const getTaskLink = (taskId: string) => {
-    const relativeUrl = getTaskUrl(taskId);
-    return `https://designasiaetm.site${relativeUrl}`;
+  const getTaskLink = (taskId: string, taskCode?: string | null) => {
+    const resolvedCode = taskCode ?? tasks.find((t) => t.id === taskId)?.task_identification_code ?? null;
+    return buildTaskLink(taskId, resolvedCode);
   };
 
   const handleOpenTaskDetails = (task: Task) => {
@@ -418,9 +418,10 @@ const Tasks = () => {
 
     if (!open) {
       setSelectedTask(null);
-      if (searchParams.get('taskId')) {
+      if (searchParams.get('taskId') || searchParams.get('taskCode')) {
         const params = new URLSearchParams(searchParams);
         params.delete('taskId');
+        params.delete('taskCode');
         setSearchParams(params, { replace: true });
       }
     }
@@ -590,7 +591,7 @@ const Tasks = () => {
   const sendCommentWhatsAppNotifications = async (task: Task, commentText: string, mentionProfiles: Profile[]) => {
     try {
       const commenterName = getCurrentUserName();
-      const taskLink = getTaskLink(task.id);
+      const taskLink = getTaskLink(task.id, task.task_identification_code);
       const mentionIds = new Set(mentionProfiles.map((profile) => profile.id));
       const recipients = new Map<
         string,
@@ -624,6 +625,8 @@ const Tasks = () => {
             recipientName: profile.full_name,
             recipientPhone: profile.phone!,
             commenterName,
+            taskId: task.id,
+            taskCode: task.task_identification_code,
             taskTitle: task.title,
             comment: commentText,
             taskLink,
@@ -688,6 +691,7 @@ const Tasks = () => {
 
   const notifyAdminsWithProof = async ({
     taskId,
+    taskCode,
     taskTitle,
     taskDescription,
     priority,
@@ -696,6 +700,7 @@ const Tasks = () => {
     submittedBy,
   }: {
     taskId: string;
+    taskCode?: string | null;
     taskTitle: string;
     taskDescription?: string | null;
     priority?: string;
@@ -713,13 +718,15 @@ const Tasks = () => {
     }
 
     const readableDueDate = dueDate ? formatDateForDisplay(dueDate) : undefined;
-    const taskLink = getTaskLink(taskId);
+    const taskLink = getTaskLink(taskId, taskCode);
 
     await Promise.allSettled(
       contactsWithPhone.map((contact) =>
         sendTaskApprovalRequestNotification({
           adminName: contact.full_name,
           adminPhone: contact.phone!,
+          taskId,
+          taskCode,
           taskTitle,
           taskDescription: taskDescription || '',
           employeeName: submittedBy,
@@ -807,8 +814,10 @@ const Tasks = () => {
 
   useEffect(() => {
     const taskIdFromUrl = searchParams.get('taskId');
+    const taskCodeFromUrl = searchParams.get('taskCode');
+    const lookupKey = taskIdFromUrl || taskCodeFromUrl;
 
-    if (!taskIdFromUrl) {
+    if (!lookupKey) {
       if (detailsOpen) {
         setDetailsOpen(false);
         setSelectedTask(null);
@@ -817,15 +826,29 @@ const Tasks = () => {
     }
 
     // Prevent re-fetching if we already have this task selected
-    if (selectedTask?.id === taskIdFromUrl && detailsOpen) {
+    if (
+      detailsOpen &&
+      selectedTask &&
+      (selectedTask.id === taskIdFromUrl ||
+        (selectedTask.task_identification_code &&
+          selectedTask.task_identification_code.toLowerCase() === lookupKey.toLowerCase()))
+    ) {
       return;
     }
 
-    if (!tasks.length) {
+    if (tasksLoading || !tasks.length) {
       return;
     }
 
-    const matchingTask = tasks.find((task) => task.id === taskIdFromUrl);
+    const matchingTask =
+      tasks.find((task) => task.id === taskIdFromUrl) ||
+      tasks.find(
+        (task) =>
+          task.task_identification_code &&
+          (task.task_identification_code.toLowerCase() === lookupKey.toLowerCase() ||
+            (taskCodeFromUrl && task.task_identification_code.toLowerCase() === taskCodeFromUrl.toLowerCase()))
+      );
+
     if (matchingTask) {
       setSelectedTask(matchingTask);
       setDetailsOpen(true);
@@ -839,8 +862,9 @@ const Tasks = () => {
 
     const params = new URLSearchParams(searchParams);
     params.delete('taskId');
+    params.delete('taskCode');
     setSearchParams(params, { replace: true });
-  }, [searchParams, tasks, setSearchParams]);
+  }, [searchParams, tasks, tasksLoading, setSearchParams]);
 
   // Realtime comments subscription
   useEffect(() => {
@@ -1176,7 +1200,7 @@ const Tasks = () => {
       let finalMediaUrl: string | null = null;
       
       const senderName = getCurrentUserName();
-      const taskLink = getTaskLink(task.id);
+      const taskLink = getTaskLink(task.id, task.task_identification_code);
 
       if (clarifyType === 'image' && clarifyImageFile) {
         // Compress image first
@@ -1337,6 +1361,8 @@ const Tasks = () => {
 
       const creatorName = getCurrentUserName();
       const assignedIds = formData.assignee_ids;
+      const createdTaskCode = taskData.task_identification_code || formData.task_identification_code || null;
+      const createdTaskLink = buildTaskLink(taskData.id, createdTaskCode);
 
       // If an employee (non-admin) creates a task, specifically notify all admins
       if (!isAdmin && adminContacts.length > 0) {
@@ -1348,10 +1374,12 @@ const Tasks = () => {
                 adminPhone: admin.phone,
                 adminName: admin.full_name,
                 employeeName: creatorName,
+                taskId: taskData.id,
+                taskCode: createdTaskCode,
                 taskTitle: taskData.title,
                 taskDescription: taskData.description || undefined,
                 priority: taskData.priority,
-                taskLink: getTaskLink(taskData.id),
+                taskLink: createdTaskLink,
                 createdAt: new Date().toISOString(),
                 latitude: 0,
                 longitude: 0,
@@ -1377,7 +1405,9 @@ const Tasks = () => {
                 taskData.description || '',
                 taskData.due_date ? new Date(taskData.due_date).toLocaleDateString() : undefined,
                 taskData.priority,
-                getTaskLink(taskData.id)
+                createdTaskLink,
+                taskData.id,
+                createdTaskCode
               );
             } catch (error) {
               console.error(`Failed to send WhatsApp to ${employee.full_name}:`, error);
@@ -1673,6 +1703,7 @@ const Tasks = () => {
     if (proofUrl) {
       await notifyAdminsWithProof({
         taskId: currentTaskId,
+        taskCode: completedTask?.task_identification_code,
         taskTitle: completedTask?.title || currentTaskId,
         taskDescription: completedTask?.description,
         priority: completedTask?.priority,
@@ -1702,9 +1733,11 @@ const Tasks = () => {
               supervisorName: supervisor.full_name,
               supervisorPhone: supervisor.phone,
               employeeName: getCurrentUserName(),
+              taskId: currentTaskId,
+              taskCode: completedTask?.task_identification_code,
               taskTitle: completedTask?.title || currentTaskId,
               taskDescription: completedTask?.description || undefined,
-              taskLink: getTaskLink(currentTaskId),
+              taskLink: getTaskLink(currentTaskId, completedTask?.task_identification_code),
               proofUrl: proofUrl,
             });
           }
@@ -2388,12 +2421,12 @@ const Tasks = () => {
   return (
     <Layout>
       <div className="space-y-4 sm:space-y-6 smooth-scroll">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div data-tour="tasks-controls" className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div className="space-y-1 sm:space-y-2">
             <h1 className="text-2xl sm:text-3xl font-bold">Tasks</h1>
             <p className="text-sm sm:text-base text-muted-foreground">Manage and track your tasks</p>
           </div>
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
             <Tabs
               value={viewMode}
               onValueChange={(value) => setViewMode(value as 'list' | 'kanban')}
@@ -2408,7 +2441,7 @@ const Tasks = () => {
               <Dialog open={createOpen} onOpenChange={setCreateOpen}>
                 <DialogTrigger asChild>
                   <Button className="w-full sm:w-auto">
-                    <Plus className="w-4 h-4 mr-2" />
+                    <Plus className="w-4 h-4" />
                     Create Task
                   </Button>
                 </DialogTrigger>
@@ -3593,9 +3626,9 @@ const Tasks = () => {
                       </div>
                       <Progress value={filteredTasks.length ? (columnTasks.length / filteredTasks.length) * 100 : 0} />
                     </CardHeader>
-                    <CardContent className="space-y-3 pr-2 smooth-scroll" style={{ height: '70vh' }}>
+                    <CardContent className="space-y-3 pr-2 smooth-scroll h-[52vh] md:h-[70vh]">
                       {columnTasks.length === 0 ? (
-                        <div className="text-sm text-muted-foreground text-center py-4 border rounded-md bg-white/40">
+                        <div className="text-sm text-muted-foreground text-center py-6 border border-dashed rounded-xl bg-surface-container/50">
                           No tasks
                         </div>
                       ) : (

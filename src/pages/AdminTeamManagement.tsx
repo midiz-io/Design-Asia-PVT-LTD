@@ -344,7 +344,7 @@ const AdminTeamManagement = () => {
                 />
               </div>
 
-              <ScrollArea className="h-[450px] pr-4">
+              <div className="max-h-[450px] overflow-y-auto overflow-x-hidden pr-1 sm:pr-2 custom-scrollbar">
                 {loading ? (
                   <div className="flex flex-col items-center justify-center h-[300px] space-y-4 py-20">
                     <div className="relative">
@@ -365,34 +365,34 @@ const AdminTeamManagement = () => {
                       return (
                         <div 
                           key={emp.id}
-                          className={`group flex items-center justify-between p-4 rounded-2xl border transition-all cursor-pointer ${
+                          className={`group flex items-center justify-between gap-2 p-3.5 sm:p-4 rounded-2xl border overflow-hidden transition-all cursor-pointer ${
                             isSelected 
                               ? 'bg-primary/5 border-primary/30 shadow-md shadow-primary/5' 
                               : 'border-muted bg-card hover:border-primary/20 hover:bg-muted/30'
                           }`}
                           onClick={() => toggleEmployee(emp.id)}
                         >
-                          <div className="flex items-center gap-4">
+                          <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
                             <Checkbox 
                               checked={isSelected}
                               onCheckedChange={() => toggleEmployee(emp.id)}
-                              className="w-5 h-5 rounded-md border-muted-foreground/30 data-[state=checked]:bg-primary"
+                              className="w-5 h-5 shrink-0 rounded-md border-muted-foreground/30 data-[state=checked]:bg-primary"
                               onClick={(e) => e.stopPropagation()}
                             />
-                            <div className="flex items-center gap-3">
-                              <div className={`w-11 h-11 rounded-xl flex items-center justify-center text-sm font-bold shadow-sm ${
+                            <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
+                              <div className={`w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-xl flex items-center justify-center text-sm font-bold shadow-sm ${
                                 isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground group-hover:bg-primary/10 transition-colors'
                               }`}>
                                 {emp.full_name.charAt(0).toUpperCase()}
                               </div>
-                              <div className="flex flex-col min-w-0">
+                              <div className="flex flex-col min-w-0 flex-1 overflow-hidden">
                                 <span className="font-bold text-sm leading-tight truncate">{emp.full_name}</span>
                                 <span className="text-[11px] text-muted-foreground truncate">{emp.email}</span>
                               </div>
                             </div>
                           </div>
                           {isSelected && (
-                            <div className="p-1.5 bg-primary/10 rounded-full text-primary">
+                            <div className="p-1.5 bg-primary/10 rounded-full text-primary shrink-0">
                               <CheckCircle2 className="w-4 h-4" />
                             </div>
                           )}
@@ -401,7 +401,7 @@ const AdminTeamManagement = () => {
                     })}
                   </div>
                 )}
-              </ScrollArea>
+              </div>
             </CardContent>
           </Card>
         </div>

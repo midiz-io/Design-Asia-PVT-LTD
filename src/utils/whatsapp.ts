@@ -7,6 +7,40 @@
 // Use Vercel serverless function endpoint
 const WHATSAPP_API_ENDPOINT = '/api/whatsapp';
 
+// Canonical production application URL
+export const APP_BASE_URL = 'https://design-asia-group.vercel.app';
+
+/**
+ * Build an absolute URL on the Design Asia Group production portal
+ * @param path Relative path starting with or without '/'
+ */
+export const buildAppUrl = (path: string = '/'): string => {
+  const base = APP_BASE_URL.replace(/\/+$/, '');
+  if (!path || path === '/') {
+    return `${base}/`;
+  }
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${base}${normalizedPath}`;
+};
+
+/**
+ * Build a direct deep link to a specific task on the production portal,
+ * tallied with the Task ID (and optional Task Identification Code).
+ */
+export const buildTaskLink = (taskId?: string | null, taskCode?: string | null): string => {
+  if (!taskId && !taskCode) {
+    return buildAppUrl('/tasks');
+  }
+  const params = new URLSearchParams();
+  if (taskId) {
+    params.set('taskId', taskId);
+  }
+  if (taskCode && taskCode !== taskId) {
+    params.set('taskCode', taskCode);
+  }
+  return buildAppUrl(`/tasks?${params.toString()}`);
+};
+
 export type WhatsAppMessageType = 'text' | 'image' | 'video' | 'audio' | 'pdf';
 
 export interface WhatsAppMessage {
@@ -126,13 +160,20 @@ export const sendTaskAssignmentNotification = async (
   taskDescription: string,
   dueDate?: string,
   priority?: string,
-  taskLink?: string
+  taskLink?: string,
+  taskId?: string | null,
+  taskCode?: string | null
 ): Promise<boolean> => {
   const formattedPhone = formatPhoneNumber(employeePhone);
+  const displayTaskId = taskCode || taskId || undefined;
+  const resolvedTaskLink = taskLink || buildTaskLink(taskId, taskCode);
 
   let caption = `*🎯 New Task Assigned - Design Asia Group*\n\n`;
   caption += `Hello *${employeeName}*,\n\n`;
   caption += `You have been assigned a new task:\n\n`;
+  if (displayTaskId) {
+    caption += `*Task ID:* ${displayTaskId}\n`;
+  }
   caption += `*Task:* ${taskTitle}\n`;
 
   if (taskDescription) {
@@ -148,12 +189,10 @@ export const sendTaskAssignmentNotification = async (
     caption += `*Due Date:* ${dueDate}\n`;
   }
 
-  if (taskLink) {
-    caption += `*Task Link:* ${taskLink}\n`;
-  }
-
+  caption += `\n🔗 *Open Task:* ${resolvedTaskLink}\n`;
+  caption += `🌐 *System Link:* ${buildAppUrl('/')}\n`;
   caption += `\nPlease log in to the system to view full details and start working on this task.\n\n`;
-  caption += `🌐 *Design Asia Group Task Management System*`;
+  caption += `*Design Asia Group Task Management System*`;
 
   return sendWhatsAppMessage({
     number: formattedPhone,
@@ -166,6 +205,8 @@ export const sendTaskAssignmentNotification = async (
 interface TaskApprovalRequestParams {
   adminName?: string;
   adminPhone: string;
+  taskId?: string;
+  taskCode?: string | null;
   taskTitle: string;
   taskDescription?: string;
   employeeName: string;
@@ -178,6 +219,8 @@ interface TaskApprovalRequestParams {
 export const sendTaskApprovalRequestNotification = async ({
   adminName,
   adminPhone,
+  taskId,
+  taskCode,
   taskTitle,
   taskDescription,
   employeeName,
@@ -191,10 +234,15 @@ export const sendTaskApprovalRequestNotification = async ({
   }
 
   const formattedPhone = formatPhoneNumber(adminPhone);
+  const displayTaskId = taskCode || taskId;
+  const resolvedTaskLink = taskLink || buildTaskLink(taskId, taskCode);
 
   let caption = `*✅ Task Proof Submitted - Approval Needed*\n\n`;
   caption += `Hello${adminName ? ` *${adminName}*` : ''},\n\n`;
   caption += `*${employeeName}* submitted proof for:\n`;
+  if (displayTaskId) {
+    caption += `*Task ID:* ${displayTaskId}\n`;
+  }
   caption += `*Task:* ${taskTitle}\n`;
 
   if (taskDescription) {
@@ -211,7 +259,8 @@ export const sendTaskApprovalRequestNotification = async ({
   }
 
   caption += `\n📎 Proof image attached above.\n`;
-  caption += `🔗 Review & approve/reject: ${taskLink}\n\n`;
+  caption += `🔗 *Review & approve/reject:* ${resolvedTaskLink}\n`;
+  caption += `🌐 *System Link:* ${buildAppUrl('/')}\n\n`;
   caption += `Please open the link to approve or reject the task.`;
 
   return sendWhatsAppMessage({
@@ -226,6 +275,8 @@ interface TaskCommentNotificationParams {
   recipientName: string;
   recipientPhone: string;
   commenterName: string;
+  taskId?: string;
+  taskCode?: string | null;
   taskTitle: string;
   comment: string;
   taskLink: string;
@@ -236,15 +287,22 @@ export const sendTaskCommentNotification = async ({
   recipientName,
   recipientPhone,
   commenterName,
+  taskId,
+  taskCode,
   taskTitle,
   comment,
   taskLink,
   isMention = false,
 }: TaskCommentNotificationParams): Promise<boolean> => {
   const formattedPhone = formatPhoneNumber(recipientPhone);
+  const displayTaskId = taskCode || taskId;
+  const resolvedTaskLink = taskLink || buildTaskLink(taskId, taskCode);
 
   let caption = `*💬 Task Comment ${isMention ? 'Mention' : 'Update'}*\n\n`;
   caption += `Hello${recipientName ? ` *${recipientName}*` : ''},\n\n`;
+  if (displayTaskId) {
+    caption += `*Task ID:* ${displayTaskId}\n`;
+  }
   caption += `*${commenterName}* commented on *${taskTitle}*:\n`;
   caption += `_${comment}_\n\n`;
 
@@ -252,7 +310,8 @@ export const sendTaskCommentNotification = async ({
     caption += `You were mentioned in this comment.\n\n`;
   }
 
-  caption += `🔗 View task: ${taskLink}\n`;
+  caption += `🔗 *View Task:* ${resolvedTaskLink}\n`;
+  caption += `🌐 *System Link:* ${buildAppUrl('/')}\n`;
 
   return sendWhatsAppMessage({
     number: formattedPhone,
@@ -284,13 +343,13 @@ export const sendNewUserCredentials = async (
   caption += `Your account has been successfully created in the Design Asia Group Task Management System.\n\n`;
   caption += `*🔐 Your Login Credentials:*\n`;
   caption += `━━━━━━━━━━━━━━━━━━━━\n`;
-  caption += `*System:* https://designasiaetm.site\n`;
+  caption += `*System:* ${buildAppUrl('/')}\n`;
   caption += `*Username/Email:* ${email}\n`;
   caption += `*Password:* ${password}\n`;
   caption += `*Role:* ${role.charAt(0).toUpperCase() + role.slice(1)}\n`;
   caption += `━━━━━━━━━━━━━━━━━━━━\n\n`;
   caption += `*🌐 System Access:*\n`;
-  caption += `Please visit our task management portal and log in with the credentials above.\n\n`;
+  caption += `Please visit our task management portal (${buildAppUrl('/')}) and log in with the credentials above.\n\n`;
   caption += `*⚠️ Security Notice:*\n`;
   caption += `For your security, please change your password after your first login.\n\n`;
   caption += `*📞 Need Help?*\n`;
@@ -381,6 +440,8 @@ interface EmployeeSelfTaskNotificationParams {
   adminName?: string;
   adminPhone: string;
   employeeName: string;
+  taskId?: string;
+  taskCode?: string | null;
   taskTitle: string;
   taskDescription?: string;
   priority?: string;
@@ -401,6 +462,8 @@ export const sendEmployeeSelfTaskNotification = async ({
   adminName,
   adminPhone,
   employeeName,
+  taskId,
+  taskCode,
   taskTitle,
   taskDescription,
   priority,
@@ -411,6 +474,8 @@ export const sendEmployeeSelfTaskNotification = async ({
   locationName,
 }: EmployeeSelfTaskNotificationParams): Promise<boolean> => {
   const formattedPhone = formatPhoneNumber(adminPhone);
+  const displayTaskId = taskCode || taskId;
+  const resolvedTaskLink = taskLink || buildTaskLink(taskId, taskCode);
 
   // Format the creation timestamp
   const createdDate = new Date(createdAt);
@@ -434,6 +499,9 @@ export const sendEmployeeSelfTaskNotification = async ({
   caption += `━━━━━━━━━━━━━━━━━━━━\n`;
   caption += `*📝 Task Details*\n`;
   caption += `━━━━━━━━━━━━━━━━━━━━\n`;
+  if (displayTaskId) {
+    caption += `*Task ID:* ${displayTaskId}\n`;
+  }
   caption += `*Title:* ${taskTitle}\n`;
 
   if (taskDescription) {
@@ -469,7 +537,8 @@ export const sendEmployeeSelfTaskNotification = async ({
     caption += `*Location:* Unable to capture (permission denied or unavailable)\n`;
   }
 
-  caption += `\n🔗 *View Task:* ${taskLink}\n\n`;
+  caption += `\n🔗 *View Task:* ${resolvedTaskLink}\n`;
+  caption += `🌐 *System Link:* ${buildAppUrl('/')}\n\n`;
   caption += `_This is an automated notification from Design Asia Group Task Management System._`;
 
   // Generate static map URL for the image, or use fallback
@@ -499,6 +568,8 @@ interface SupervisorTaskCompletionParams {
   supervisorName?: string;
   supervisorPhone: string;
   employeeName: string;
+  taskId?: string;
+  taskCode?: string | null;
   taskTitle: string;
   taskDescription?: string;
   taskLink: string;
@@ -512,12 +583,16 @@ export const sendSupervisorTaskCompletionNotification = async ({
   supervisorName,
   supervisorPhone,
   employeeName,
+  taskId,
+  taskCode,
   taskTitle,
   taskDescription,
   taskLink,
   proofUrl,
 }: SupervisorTaskCompletionParams): Promise<boolean> => {
   const formattedPhone = formatPhoneNumber(supervisorPhone);
+  const displayTaskId = taskCode || taskId;
+  const resolvedTaskLink = taskLink || buildTaskLink(taskId, taskCode);
 
   let caption = `*✅ Task Completed - Team Update*\n\n`;
   caption += `Hello${supervisorName ? ` *${supervisorName}*` : ''},\n\n`;
@@ -525,13 +600,17 @@ export const sendSupervisorTaskCompletionNotification = async ({
   caption += `━━━━━━━━━━━━━━━━━━━━\n`;
   caption += `*📝 Task Details*\n`;
   caption += `━━━━━━━━━━━━━━━━━━━━\n`;
+  if (displayTaskId) {
+    caption += `*Task ID:* ${displayTaskId}\n`;
+  }
   caption += `*Title:* ${taskTitle}\n`;
 
   if (taskDescription) {
     caption += `*Description:* ${taskDescription}\n`;
   }
 
-  caption += `\n🔗 *Review Task:* ${taskLink}\n\n`;
+  caption += `\n🔗 *Review Task:* ${resolvedTaskLink}\n`;
+  caption += `🌐 *System Link:* ${buildAppUrl('/')}\n\n`;
   caption += `_Design Asia Group Task Management System_`;
 
   return sendWhatsAppMessage({
@@ -656,7 +735,8 @@ export const sendTaskClarificationRequestNotification = async ({
     caption += `📎 *Proof image attached above.*\n\n`;
   }
 
-  caption += `🔗 *Review & Respond:* ${taskLink}\n\n`;
+  caption += `🔗 *Review & Respond:* ${taskLink || buildAppUrl('/tasks')}\n`;
+  caption += `🌐 *System Link:* ${buildAppUrl('/')}\n\n`;
   caption += `_Design Asia Group Task Management System_`;
 
   // Determine message type for API

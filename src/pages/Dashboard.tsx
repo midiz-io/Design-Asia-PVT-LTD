@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import Layout from '@/components/Layout';
+import { MaterialIcon } from '@/components/ui/material-icon';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
@@ -191,7 +192,7 @@ const Dashboard = () => {
     }
   };
 
-  if (loading || dataLoading) {
+  if (!data && (loading || dataLoading)) {
     return (
       <Layout>
         <DashboardSkeleton role="admin" />
@@ -205,29 +206,43 @@ const Dashboard = () => {
   // Other roles are redirected to their specific dashboards
   return (
     <Layout>
-      <div className="space-y-4 sm:space-y-6">
+      <div className="space-y-5 sm:space-y-7">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="space-y-1 sm:space-y-2">
-            <h1 className="text-2xl sm:text-3xl font-bold">Dashboard</h1>
-            <p className="text-sm sm:text-base text-muted-foreground">Overview of your activities and metrics</p>
+          <div className="space-y-1">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Dashboard</h1>
+            <p className="text-sm sm:text-base text-muted-foreground">
+              Overview of your workspace activities, team tasks, and metrics
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => navigate('/tasks')} className="w-full sm:w-auto">
+              <MaterialIcon name="add_task" size={19} />
+              <span>Manage Tasks</span>
+            </Button>
+            <Button onClick={() => navigate('/reports')} variant="outline" className="w-full sm:w-auto">
+              <MaterialIcon name="bar_chart" size={19} />
+              <span>View Reports</span>
+            </Button>
           </div>
         </div>
 
-        {/* Stats Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+        {/* Stats Cards — Google Material 3 Tonal KPI Cards */}
+        <div data-tour="dashboard-kpis" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
           <Dialog open={totalDialogOpen} onOpenChange={setTotalDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-primary/5 dark:bg-primary/10 border-primary/20">
-                <CardHeader className="pb-2 sm:pb-3">
-                  <CardTitle className="text-xs sm:text-sm font-medium text-muted-foreground">Total Tasks</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 sm:space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="text-2xl sm:text-3xl font-bold">{stats.totalTasks}</div>
-                    <CheckCircle2 className="w-6 h-6 sm:w-8 sm:h-8 text-primary opacity-50" />
+              <Card className="hover:shadow-md hover:border-primary/40 transition-all cursor-pointer group">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium text-muted-foreground">Total Tasks</CardTitle>
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-primary-container text-primary shrink-0">
+                      <MaterialIcon name="task_alt" size={20} filled />
+                    </span>
                   </div>
-                  <div className="space-y-1">
-                    <Progress value={completionRate} className="h-1.5 sm:h-2" />
+                </CardHeader>
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-2.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-foreground">{stats.totalTasks}</div>
+                  <div className="space-y-1.5">
+                    <Progress value={completionRate} className="h-1.5" />
                     <p className="text-xs text-muted-foreground">{completionRate.toFixed(0)}% completed</p>
                   </div>
                 </CardContent>
@@ -630,18 +645,18 @@ const Dashboard = () => {
 
           <Dialog open={incompleteDialogOpen} onOpenChange={setIncompleteDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-blue-50/50 dark:bg-blue-900/20 border-blue-200/50 dark:border-blue-800/50">
-                <CardHeader className="pb-2 sm:pb-3">
-                  <CardTitle className="text-xs sm:text-sm font-bold text-blue-600">Incomplete Tasks</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-2xl sm:text-3xl font-bold text-blue-600">{stats.incompleteTasks}</div>
-                    <Target className="w-6 h-6 sm:w-8 sm:h-8 text-blue-500 opacity-50" />
+              <Card className="hover:shadow-md hover:border-primary/40 transition-all cursor-pointer group">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium text-primary">Incomplete</CardTitle>
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 dark:bg-blue-950/60 text-primary shrink-0">
+                      <MaterialIcon name="pending_actions" size={20} filled />
+                    </span>
                   </div>
-                  <p className="text-xs text-muted-foreground font-medium">
-                    Total active workspace
-                  </p>
+                </CardHeader>
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-primary">{stats.incompleteTasks}</div>
+                  <p className="text-xs text-muted-foreground">Active workspace</p>
                 </CardContent>
               </Card>
             </DialogTrigger>
@@ -729,15 +744,17 @@ const Dashboard = () => {
 
           <Dialog open={completedDialogOpen} onOpenChange={setCompletedDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-green-50/50 dark:bg-green-900/20 border-green-200/50 dark:border-green-800/50">
-                <CardHeader className="pb-2 sm:pb-3">
-                  <CardTitle className="text-xs sm:text-sm font-medium text-success">Completed</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-2xl sm:text-3xl font-bold text-success">{stats.completedTasks}</div>
-                    <CheckCircle2 className="w-6 h-6 sm:w-8 sm:h-8 text-success opacity-50" />
+              <Card className="hover:shadow-md hover:border-success/40 transition-all cursor-pointer group">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium text-success">Completed</CardTitle>
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-success-light text-success shrink-0">
+                      <MaterialIcon name="check_circle" size={20} filled />
+                    </span>
                   </div>
+                </CardHeader>
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-success">{stats.completedTasks}</div>
                   <p className="text-xs text-muted-foreground">
                     {stats.inProgressTasks} in progress
                   </p>
@@ -794,18 +811,18 @@ const Dashboard = () => {
 
           <Dialog open={notStartedDialogOpen} onOpenChange={setNotStartedDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-amber-50/50 dark:bg-amber-900/20 border-amber-200/50 dark:border-amber-800/50">
-                <CardHeader className="pb-2 sm:pb-3">
-                  <CardTitle className="text-xs sm:text-sm font-medium text-amber-600">Not Started</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-2xl sm:text-3xl font-bold text-amber-600">{stats.notStartedTasks}</div>
-                    <Clock className="w-6 h-6 sm:w-8 sm:h-8 text-amber-500 opacity-50" />
+              <Card className="hover:shadow-md hover:border-warning/50 transition-all cursor-pointer group">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium text-amber-700 dark:text-amber-400">Not Started</CardTitle>
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-warning-light text-amber-700 dark:text-amber-300 shrink-0">
+                      <MaterialIcon name="schedule" size={20} filled />
+                    </span>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    Awaiting action
-                  </p>
+                </CardHeader>
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-amber-700 dark:text-amber-400">{stats.notStartedTasks}</div>
+                  <p className="text-xs text-muted-foreground">Awaiting action</p>
                 </CardContent>
               </Card>
             </DialogTrigger>
@@ -863,18 +880,18 @@ const Dashboard = () => {
 
           <Dialog open={urgentDialogOpen} onOpenChange={setUrgentDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-red-50/50 dark:bg-red-900/20 border-red-200/50 dark:border-red-800/50">
-                <CardHeader className="pb-2 sm:pb-3">
-                  <CardTitle className="text-xs sm:text-sm font-medium text-destructive">Urgent</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-2xl sm:text-3xl font-bold text-destructive">{stats.urgentTasks}</div>
-                    <AlertCircle className="w-6 h-6 sm:w-8 sm:h-8 text-destructive opacity-50" />
+              <Card className="hover:shadow-md hover:border-destructive/40 transition-all cursor-pointer group">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium text-destructive">Urgent</CardTitle>
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-destructive-light text-destructive shrink-0">
+                      <MaterialIcon name="priority_high" size={20} filled />
+                    </span>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    Requires immediate attention
-                  </p>
+                </CardHeader>
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-destructive">{stats.urgentTasks}</div>
+                  <p className="text-xs text-muted-foreground">Immediate focus</p>
                 </CardContent>
               </Card>
             </DialogTrigger>
@@ -935,18 +952,18 @@ const Dashboard = () => {
 
           <Dialog open={overdueDialogOpen} onOpenChange={setOverdueDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="hover:shadow-lg transition-all cursor-pointer bg-red-50/50 dark:bg-red-900/20 border-red-200/50 dark:border-red-800/50">
-                <CardHeader className="pb-2 sm:pb-3">
-                  <CardTitle className="text-xs sm:text-sm font-bold text-destructive">OverDue Tasks</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-2xl sm:text-3xl font-bold text-destructive">{stats.overdueTasks}</div>
-                    <AlertCircle className="w-6 h-6 sm:w-8 sm:h-8 text-destructive opacity-50" />
+              <Card className="hover:shadow-md hover:border-destructive/40 transition-all cursor-pointer group">
+                <CardHeader className="p-4 sm:p-5 pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-xs sm:text-sm font-semibold text-destructive">Overdue</CardTitle>
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-destructive-light text-destructive shrink-0">
+                      <MaterialIcon name="warning" size={20} filled />
+                    </span>
                   </div>
-                  <p className="text-xs text-muted-foreground font-medium">
-                    Critical attention required
-                  </p>
+                </CardHeader>
+                <CardContent className="p-4 sm:p-5 pt-1 space-y-1.5">
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-destructive">{stats.overdueTasks}</div>
+                  <p className="text-xs text-muted-foreground">Attention required</p>
                 </CardContent>
               </Card>
             </DialogTrigger>
@@ -1097,10 +1114,10 @@ const Dashboard = () => {
                 <p className="text-lg font-bold">{stats.lowStockItems}</p>
               </div>
 
-              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-muted/50">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-accent/10 flex items-center justify-center">
-                    <MapPin className="w-5 h-5 text-accent" />
+                  <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-950/60 flex items-center justify-center">
+                    <MapPin className="w-5 h-5 text-sky-600 dark:text-sky-400" />
                   </div>
                   <div>
                     <p className="font-medium">Active Locations</p>
@@ -1161,44 +1178,44 @@ const Dashboard = () => {
         </Card>
 
         {/* Quick Actions */}
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-          <Card className="hover:shadow-lg transition-all cursor-pointer" onClick={() => navigate('/tasks')}>
-            <CardHeader>
-              <div className="w-12 h-12 bg-primary/10 rounded-lg flex items-center justify-center mb-2">
-                <BarChart3 className="w-6 h-6 text-primary" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+          <Card className="hover:shadow-md hover:border-primary/40 transition-all cursor-pointer group" onClick={() => navigate('/tasks')}>
+            <CardHeader className="p-4 sm:p-6">
+              <div className="w-12 h-12 bg-primary-container rounded-2xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+                <MaterialIcon name="task_alt" size={26} className="text-primary" filled />
               </div>
-              <CardTitle>Tasks</CardTitle>
-              <CardDescription>View and manage tasks</CardDescription>
+              <CardTitle className="text-base sm:text-lg">Tasks</CardTitle>
+              <CardDescription className="text-xs sm:text-sm">View and manage tasks</CardDescription>
             </CardHeader>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all cursor-pointer" onClick={() => navigate('/locations')}>
-            <CardHeader>
-              <div className="w-12 h-12 bg-accent/10 rounded-lg flex items-center justify-center mb-2">
-                <MapPin className="w-6 h-6 text-accent" />
+          <Card className="hover:shadow-md hover:border-primary/40 transition-all cursor-pointer group" onClick={() => navigate('/jobs')}>
+            <CardHeader className="p-4 sm:p-6">
+              <div className="w-12 h-12 bg-sky-100 dark:bg-sky-950/60 rounded-2xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+                <MaterialIcon name="work" size={26} className="text-sky-600 dark:text-sky-400" filled />
               </div>
-              <CardTitle>Locations</CardTitle>
-              <CardDescription>Track locations</CardDescription>
+              <CardTitle className="text-base sm:text-lg">Jobs</CardTitle>
+              <CardDescription className="text-xs sm:text-sm">Track project jobs</CardDescription>
             </CardHeader>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all cursor-pointer" onClick={() => navigate('/petty-cash')}>
-            <CardHeader>
-              <div className="w-12 h-12 bg-warning/10 rounded-lg flex items-center justify-center mb-2">
-                <DollarSign className="w-6 h-6 text-warning" />
+          <Card className="hover:shadow-md hover:border-warning/50 transition-all cursor-pointer group" onClick={() => navigate('/petty-cash')}>
+            <CardHeader className="p-4 sm:p-6">
+              <div className="w-12 h-12 bg-warning-light rounded-2xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+                <MaterialIcon name="account_balance_wallet" size={26} className="text-amber-700 dark:text-amber-300" filled />
               </div>
-              <CardTitle>Petty Cash</CardTitle>
-              <CardDescription>Manage expenses</CardDescription>
+              <CardTitle className="text-base sm:text-lg">Petty Cash</CardTitle>
+              <CardDescription className="text-xs sm:text-sm">Manage expenses</CardDescription>
             </CardHeader>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all cursor-pointer" onClick={() => navigate('/inventory')}>
-            <CardHeader>
-              <div className="w-12 h-12 bg-success/10 rounded-lg flex items-center justify-center mb-2">
-                <Package className="w-6 h-6 text-success" />
+          <Card className="hover:shadow-md hover:border-success/40 transition-all cursor-pointer group" onClick={() => navigate('/inventory')}>
+            <CardHeader className="p-4 sm:p-6">
+              <div className="w-12 h-12 bg-success-light rounded-2xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+                <MaterialIcon name="inventory_2" size={26} className="text-success" filled />
               </div>
-              <CardTitle>Inventory</CardTitle>
-              <CardDescription>Track stock</CardDescription>
+              <CardTitle className="text-base sm:text-lg">Inventory</CardTitle>
+              <CardDescription className="text-xs sm:text-sm">Track stock levels</CardDescription>
             </CardHeader>
           </Card>
         </div>

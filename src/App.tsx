@@ -5,9 +5,12 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "./contexts/AuthContext";
 import { PermissionProvider } from "./contexts/PermissionContext";
 import { TimerProvider } from "./contexts/TimerContext";
+import { TourProvider } from "./contexts/TourContext";
+import SystemTourOverlay from "./components/SystemTourOverlay";
 import { pwaManager } from "./utils/pwa";
 import { useEffect, Suspense, lazy } from "react";
 import RootRedirect from "./pages/Root";
@@ -33,18 +36,25 @@ const Helpdesk = lazy(() => import("./pages/Helpdesk"));
 const HelpdeskAdmin = lazy(() => import("./pages/HelpdeskAdmin"));
 const AdminJobReport = lazy(() => import("./pages/AdminJobReport"));
 const Invoices = lazy(() => import("./pages/Invoices"));
-// NotFound page removed
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 30, // 30 seconds
-      gcTime: 1000 * 60 * 5, // 5 minutes cache retention
-      refetchOnWindowFocus: false, // don't refetch on window focus
-      retry: 1, // retry failed queries once
+      staleTime: 1000 * 60 * 5, // 5 minutes cache retention for zero unexpected reloads
+      gcTime: 1000 * 60 * 15, // 15 minutes in memory
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      retry: 1,
     },
   },
 });
+
+const PageFallback = () => (
+  <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-background p-6">
+    <div className="h-10 w-10 rounded-full border-[3px] border-primary/20 border-t-primary animate-spin" />
+    <p className="text-sm font-medium text-muted-foreground">Loading workspace...</p>
+  </div>
+);
 
 const App = () => {
   useEffect(() => {
@@ -58,47 +68,52 @@ const App = () => {
 
   return (
     <ErrorBoundary>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          <Toaster />
-          <Sonner />
-          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-            <AuthProvider>
-              <PermissionProvider>
-                <TimerProvider>
-                    <Suspense fallback={<div className="min-h-screen flex items-center justify-center p-6 text-muted-foreground">Loading...</div>}>
-                      <Routes>
-                        <Route path="/" element={<RootRedirect />} />
-                        <Route path="/auth" element={<Auth />} />
-                        <Route path="/dashboard" element={<Dashboard />} />
-                        <Route path="/dashboard/admin" element={<Dashboard />} />
-                        <Route path="/dashboard/manager" element={<ManagerDashboard />} />
-                        <Route path="/dashboard/supervisor" element={<SupervisorDashboard />} />
-                        <Route path="/dashboard/employee" element={<EmployeeDashboard />} />
-                        <Route path="/tasks" element={<Tasks />} />
-                        <Route path="/chat" element={<Chat />} />
-                        <Route path="/petty-cash" element={<PettyCash />} />
-                        <Route path="/inventory" element={<Inventory />} />
-                        <Route path="/geofences" element={<Geofences />} />
-                        <Route path="/jobs" element={<Jobs />} />
-                        <Route path="/users" element={<UserManagement />} />
-                        <Route path="/reports" element={<Reports />} />
-                        <Route path="/permissions" element={<PermissionManagement />} />
-                        <Route path="/team" element={<AdminTeamManagement />} />
-                        <Route path="/helpdesk" element={<Helpdesk />} />
-                        <Route path="/helpdesk/admin" element={<HelpdeskAdmin />} />
-                        <Route path="/admin-job-report" element={<AdminJobReport />} />
-                        <Route path="/invoices" element={<Invoices />} />
-                        {/* Catch-all redirect to home */}
-                        <Route path="*" element={<RootRedirect />} />
-                      </Routes>
-                    </Suspense>
+      <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="dag-theme">
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider delayDuration={200}>
+            <Toaster />
+            <Sonner />
+            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+              <AuthProvider>
+                <PermissionProvider>
+                  <TimerProvider>
+                    <TourProvider>
+                      <SystemTourOverlay />
+                      <Suspense fallback={<PageFallback />}>
+                        <Routes>
+                          <Route path="/" element={<RootRedirect />} />
+                          <Route path="/auth" element={<Auth />} />
+                          <Route path="/dashboard" element={<Dashboard />} />
+                          <Route path="/dashboard/admin" element={<Dashboard />} />
+                          <Route path="/dashboard/manager" element={<ManagerDashboard />} />
+                          <Route path="/dashboard/supervisor" element={<SupervisorDashboard />} />
+                          <Route path="/dashboard/employee" element={<EmployeeDashboard />} />
+                          <Route path="/tasks" element={<Tasks />} />
+                          <Route path="/chat" element={<Chat />} />
+                          <Route path="/petty-cash" element={<PettyCash />} />
+                          <Route path="/inventory" element={<Inventory />} />
+                          <Route path="/geofences" element={<Geofences />} />
+                          <Route path="/jobs" element={<Jobs />} />
+                          <Route path="/users" element={<UserManagement />} />
+                          <Route path="/reports" element={<Reports />} />
+                          <Route path="/permissions" element={<PermissionManagement />} />
+                          <Route path="/team" element={<AdminTeamManagement />} />
+                          <Route path="/helpdesk" element={<Helpdesk />} />
+                          <Route path="/helpdesk/admin" element={<HelpdeskAdmin />} />
+                          <Route path="/admin-job-report" element={<AdminJobReport />} />
+                          <Route path="/invoices" element={<Invoices />} />
+                          {/* Catch-all redirect to home */}
+                          <Route path="*" element={<RootRedirect />} />
+                        </Routes>
+                      </Suspense>
+                    </TourProvider>
                   </TimerProvider>
-              </PermissionProvider>
-            </AuthProvider>
-          </BrowserRouter>
-        </TooltipProvider>
-      </QueryClientProvider>
+                </PermissionProvider>
+              </AuthProvider>
+            </BrowserRouter>
+          </TooltipProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 };

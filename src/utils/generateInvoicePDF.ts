@@ -1,9 +1,11 @@
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { LOGO_BASE64 } from './logo';
 
-export const generateInvoicePDF = (job: any, action: 'save' | 'open' = 'save') => {
+export const generateInvoicePDF = async (job: any, action: 'save' | 'open' = 'save') => {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
 
