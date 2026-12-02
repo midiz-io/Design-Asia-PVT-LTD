@@ -226,6 +226,10 @@ export const fetchAllTasksData = async (userId?: string | null) => {
         return {
             ...task,
             allow_employee_edit: Boolean((task as any).allow_employee_edit),
+            verified_by: (task as any).verified_by ?? null,
+            verified_at: (task as any).verified_at ?? null,
+            approver_profile: task.approved_by ? profilesMap.get(task.approved_by) || null : null,
+            verifier_profile: (task as any).verified_by ? profilesMap.get((task as any).verified_by) || null : null,
             spent_seconds: timeSummaryMap.get(task.id) ?? null,
             profiles: profilesMap.get(task.created_by),
             jobs: (Array.isArray(jobData) ? jobData[0] : jobData) || null,

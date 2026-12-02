@@ -36,6 +36,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { TaskTimer } from '@/components/TaskTimer';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { SuperiorApprovalsPanel } from '@/components/SuperiorApprovalsPanel';
+import { applyFinalAdminVerificationUpdate } from '@/utils/taskVerification';
 
 interface DashboardStats {
   totalTasks: number;
@@ -173,15 +174,33 @@ const Dashboard = () => {
 
   const handleUpdateStatus = async (taskId: string, newStatus: string) => {
     try {
-      const { error } = await supabase
-        .from('tasks')
-        .update({ status: newStatus as any })
-        .eq('id', taskId);
+      if (newStatus === 'completed') {
+        if (!isAdmin) {
+          toast({
+            title: "Admin Verification Required",
+            description: "Only an Admin can give Final Verification to complete a task.",
+            variant: "destructive",
+          });
+          return;
+        }
+        await applyFinalAdminVerificationUpdate({
+          taskId,
+          adminId: user?.id || '',
+          nowIso: new Date().toISOString(),
+        });
+      } else {
+        const { error } = await supabase
+          .from('tasks')
+          .update({ status: newStatus as any })
+          .eq('id', taskId);
 
-      if (error) throw error;
+        if (error) throw error;
+      }
       toast({
-        title: "Status Updated",
-        description: `Task marked as ${newStatus.replace('_', ' ')}`,
+        title: newStatus === 'completed' ? "Task Verified & Completed" : "Status Updated",
+        description: newStatus === 'completed'
+          ? "Final Admin Verification recorded and task marked Completed."
+          : `Task marked as ${newStatus.replace('_', ' ')}`,
       });
     } catch (error) {
       console.error('Error updating task status:', error);

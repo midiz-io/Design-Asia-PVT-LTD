@@ -20,15 +20,31 @@ import {
 } from 'lucide-react';
 import Alert from '@/utils/alert';
 import { useQueryClient } from '@tanstack/react-query';
+import {
+  applyFinalAdminVerificationUpdate,
+  applyTaskRejectionUpdate,
+  formatAuditTimestamp,
+  isAwaitingAdminVerification,
+  notifyAdminsForFinalVerification,
+  notifyStakeholdersTaskVerified,
+} from '@/utils/taskVerification';
 
 interface PendingApprovalTask {
   id: string;
   title: string;
+  description?: string | null;
+  status: string;
   task_identification_code?: string | null;
   priority: string;
+  created_at?: string | null;
   due_date?: string | null;
+  estimated_hours?: number | null;
   proof_photo_url?: string | null;
   completed_at?: string | null;
+  created_by?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  approverName?: string | null;
   allow_employee_edit: boolean;
   assigneeNames: string[];
   assigneeIds: string[];
@@ -63,8 +79,8 @@ interface SuperiorApprovalsPanelProps {
 }
 
 export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
-  title = 'Superior Authorization & Monitoring Center',
-  description = 'Approve team task completions, review deadline extensions, and control employee task edit permissions.',
+  title = 'Superior Authorization & Final Verification Center',
+  description = 'Approve team tasks, perform Final Admin Verification before completion, review deadline extensions, and control employee task edit permissions.',
 }) => {
   const { user, isAdmin, isManager, isSupervisor } = useAuth();
   const navigate = useNavigate();
@@ -75,6 +91,9 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
   const [pendingTasks, setPendingTasks] = useState<PendingApprovalTask[]>([]);
   const [extensionRequests, setExtensionRequests] = useState<ExtensionRequestItem[]>([]);
   const [activeTasks, setActiveTasks] = useState<ActiveTeamTaskControl[]>([]);
+
+  const getCurrentActorName = () =>
+    user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || 'System';
 
   const fetchSuperiorQueues = useCallback(async () => {
     if (!user?.id || (!isAdmin && !isManager && !isSupervisor)) {
@@ -89,11 +108,11 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
         supabase
           .from('tasks')
           .select(
-            'id, title, status, priority, due_date, proof_photo_url, completed_at, task_identification_code, allow_employee_edit',
+            'id, title, description, status, priority, created_at, due_date, estimated_hours, proof_photo_url, completed_at, created_by, approved_by, approved_at, task_identification_code, allow_employee_edit',
           )
           .in('status', ['pending_approval', 'in_progress', 'not_started', 'pending', 'rejected'])
           .order('updated_at', { ascending: false })
-          .limit(50),
+          .limit(60),
         (supabase as any)
           .from('task_extension_requests')
           .select('*')
@@ -121,16 +140,33 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
 
       const pendingList: PendingApprovalTask[] = rawTasks
         .filter((t) => t.status === 'pending_approval')
+        .sort((a, b) => {
+          // For Admins, prioritize tasks already approved by Superior (ready for Final Admin Verification)
+          if (isAdmin) {
+            const aVerify = Boolean(a.approved_at) ? 1 : 0;
+            const bVerify = Boolean(b.approved_at) ? 1 : 0;
+            if (bVerify !== aVerify) return bVerify - aVerify;
+          }
+          return 0;
+        })
         .map((t) => {
           const info = assigneesByTask.get(t.id) || { ids: [], names: [] };
           return {
             id: t.id,
             title: t.title,
+            description: t.description,
+            status: t.status,
             task_identification_code: t.task_identification_code,
             priority: t.priority || 'medium',
+            created_at: t.created_at,
             due_date: t.due_date,
+            estimated_hours: t.estimated_hours,
             proof_photo_url: t.proof_photo_url,
             completed_at: t.completed_at,
+            created_by: t.created_by,
+            approved_by: t.approved_by,
+            approved_at: t.approved_at,
+            approverName: t.approved_by ? profileMap.get(t.approved_by) || 'Superior' : null,
             allow_employee_edit: Boolean(t.allow_employee_edit),
             assigneeNames: info.names,
             assigneeIds: info.ids,
@@ -153,7 +189,6 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
         });
 
       const extRaw = (extRes.data || []) as any[];
-      // Fetch missing task titles for extension requests if any weren't in rawTasks
       const missingTaskIds = extRaw
         .map((r) => r.task_id)
         .filter((tid) => !taskTitleMap.has(tid));
@@ -193,34 +228,115 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
     void fetchSuperiorQueues();
   }, [fetchSuperiorQueues]);
 
-  const handleApproveTask = async (task: PendingApprovalTask) => {
+  // Admin Final Verification (ONLY step that marks a task Completed)
+  const handleAdminVerifyTask = async (task: PendingApprovalTask) => {
+    if (!isAdmin) return;
+
+    const approvalNote =
+      task.approverName && task.approved_at
+        ? `Approved by Superior ${task.approverName} on ${formatAuditTimestamp(task.approved_at)}.\n\n`
+        : '';
+
     const confirmed = await Alert.confirm(
-      'Approve Task',
-      `Approve "${task.title}" and mark it as Completed?`,
+      'Final Admin Verification',
+      `${approvalNote}Give Final Admin Verification and mark "${task.title}" as Finally Completed?`,
     );
     if (!confirmed) return;
 
     setBusyId(task.id);
     try {
+      const nowIso = new Date().toISOString();
+      const adminName = getCurrentActorName();
+
+      await applyFinalAdminVerificationUpdate({
+        taskId: task.id,
+        adminId: user?.id || '',
+        nowIso,
+        existingApprovedBy: task.approved_by,
+        existingApprovedAt: task.approved_at,
+      });
+
+      const stakeholderIds = [
+        ...task.assigneeIds,
+        ...(task.created_by ? [task.created_by] : []),
+        ...(task.approved_by ? [task.approved_by] : []),
+      ];
+      void notifyStakeholdersTaskVerified({
+        task,
+        adminId: user?.id,
+        adminName,
+        verifiedAt: nowIso,
+        superiorName: task.approverName,
+        recipientIds: stakeholderIds,
+      });
+
+      Alert.success('Verified & Completed', 'Final Admin Verification recorded. Task is now Successfully Completed.');
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void fetchSuperiorQueues();
+    } catch (err: any) {
+      Alert.error('Verification Failed', err?.message || 'Failed to verify task');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // Superior Approval -> NEVER marks completed; forwards to Admin(s) via WhatsApp with Superior Name + Timestamp + Deep Link
+  const handleApproveTask = async (task: PendingApprovalTask) => {
+    if (isAdmin) {
+      await handleAdminVerifyTask(task);
+      return;
+    }
+
+    if (isAwaitingAdminVerification(task)) {
+      Alert.info(
+        'Awaiting Admin Verification',
+        'Already approved by Superior. Waiting for Admin Final Verification.',
+      );
+      return;
+    }
+
+    const confirmed = await Alert.confirm(
+      'Approve & Forward for Admin Verification',
+      `Approve "${task.title}" as Superior and notify Admin(s) via WhatsApp for Final Verification?\n\nNote: The task will NOT be marked Completed until an Admin verifies it.`,
+    );
+    if (!confirmed) return;
+
+    setBusyId(task.id);
+    try {
+      const nowIso = new Date().toISOString();
+      const superiorName = getCurrentActorName();
+
       const { error } = await supabase
         .from('tasks')
         .update({
-          status: 'completed',
+          status: 'pending_approval',
           approved_by: user?.id,
-          approved_at: new Date().toISOString(),
+          approved_at: nowIso,
+          rejected_by: null,
+          rejected_at: null,
+          rejection_reason: null,
         })
         .eq('id', task.id);
 
       if (error) throw error;
+
+      // Immediately notify ALL Admins via WhatsApp (Superior Name + Timestamp + Deep Link) + In-App
+      const adminNotify = await notifyAdminsForFinalVerification({
+        task,
+        superiorId: user?.id,
+        superiorName,
+        approvedAt: nowIso,
+        employeeNames: task.assigneeNames,
+      });
 
       if (task.assigneeIds.length > 0) {
         try {
           await supabase.from('notifications').insert(
             task.assigneeIds.map((uid) => ({
               user_id: uid,
-              type: 'success',
-              title: 'Task Approved by Superior',
-              message: `Your task "${task.title}" has been approved and marked Completed.`,
+              type: 'info',
+              title: 'Superior Approved — Awaiting Admin Verification',
+              message: `${superiorName} approved "${task.title}" at ${formatAuditTimestamp(nowIso)} and forwarded it to Admin for Final Verification.`,
               action_url: `/tasks?taskId=${task.id}`,
               action_label: 'View Task',
             })),
@@ -230,7 +346,12 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
         }
       }
 
-      Alert.success('Approved', 'Task has been approved and marked completed.');
+      Alert.success(
+        'Superior Approval Recorded',
+        adminNotify.whatsappSentCount > 0
+          ? `Approved at ${formatAuditTimestamp(nowIso)}. Admin(s) notified via WhatsApp for Final Verification.`
+          : `Approved at ${formatAuditTimestamp(nowIso)} and forwarded to Admin(s) for Final Verification.`,
+      );
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void fetchSuperiorQueues();
     } catch (err: any) {
@@ -241,8 +362,9 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
   };
 
   const handleRejectTask = async (task: PendingApprovalTask) => {
+    const awaitingVerify = isAwaitingAdminVerification(task);
     const reason = await Alert.prompt(
-      'Reject Task',
+      awaitingVerify && isAdmin ? 'Reject Final Verification' : 'Reject Task',
       'Provide a reason for sending this task back for revision:',
       'Enter rejection reason...',
       'Reject Task',
@@ -251,28 +373,31 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
 
     setBusyId(task.id);
     try {
-      const { error } = await supabase
-        .from('tasks')
-        .update({
-          status: 'in_progress',
-          rejected_by: user?.id,
-          rejected_at: new Date().toISOString(),
-          rejection_reason: reason,
-          proof_photo_url: null,
-          completed_at: null,
-        })
-        .eq('id', task.id);
+      const nowIso = new Date().toISOString();
+      await applyTaskRejectionUpdate({
+        taskId: task.id,
+        nextStatus: 'in_progress',
+        rejectedBy: user?.id || '',
+        nowIso,
+        reason,
+        clearProofPhoto: true,
+      });
 
-      if (error) throw error;
+      const recipients = Array.from(
+        new Set([
+          ...task.assigneeIds,
+          ...(isAdmin && task.approved_by ? [task.approved_by] : []),
+        ].filter((uid) => Boolean(uid) && uid !== user?.id)),
+      );
 
-      if (task.assigneeIds.length > 0) {
+      if (recipients.length > 0) {
         try {
           await supabase.from('notifications').insert(
-            task.assigneeIds.map((uid) => ({
+            recipients.map((uid) => ({
               user_id: uid,
               type: 'error',
-              title: 'Task Revision Requested',
-              message: `Your task "${task.title}" was returned by your Superior. Reason: ${reason}`,
+              title: awaitingVerify && isAdmin ? 'Final Verification Rejected by Admin' : 'Task Revision Requested',
+              message: `${getCurrentActorName()} returned "${task.title}" for revision. Reason: ${reason}`,
               action_url: `/tasks?taskId=${task.id}`,
               action_label: 'Open Task',
             })),
@@ -282,7 +407,7 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
         }
       }
 
-      Alert.success('Returned for Revision', 'Task has been returned to the assigned employee.');
+      Alert.success('Returned for Revision', 'Task has been returned for revision.');
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void fetchSuperiorQueues();
     } catch (err: any) {
@@ -384,6 +509,8 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
     }
   };
 
+  const awaitingVerificationCount = pendingTasks.filter((t) => isAwaitingAdminVerification(t)).length;
+
   return (
     <Card className="border-primary/25 shadow-sm">
       <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -394,9 +521,14 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
           </CardTitle>
           <CardDescription>{description}</CardDescription>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {awaitingVerificationCount > 0 && (
+            <Badge variant="outline" className="bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/35">
+              {awaitingVerificationCount} Awaiting Admin Verify
+            </Badge>
+          )}
           <Badge variant="outline" className="bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30">
-            {pendingTasks.length} Task Approvals
+            {pendingTasks.length} Task Queue
           </Badge>
           <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30">
             {extensionRequests.length} Extensions
@@ -417,13 +549,13 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
         {loading ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground gap-2">
             <Loader2 className="h-5 w-5 animate-spin text-primary" />
-            <span className="text-sm">Loading superior approval queues...</span>
+            <span className="text-sm">Loading approval &amp; verification queues...</span>
           </div>
         ) : (
           <Tabs defaultValue="approvals" className="w-full">
             <TabsList className="grid w-full grid-cols-3 h-auto p-1">
               <TabsTrigger value="approvals" className="text-xs sm:text-sm py-1.5">
-                Task Approvals ({pendingTasks.length})
+                {isAdmin ? `Verify & Approvals (${pendingTasks.length})` : `Task Approvals (${pendingTasks.length})`}
               </TabsTrigger>
               <TabsTrigger value="extensions" className="text-xs sm:text-sm py-1.5">
                 Extensions ({extensionRequests.length})
@@ -433,85 +565,136 @@ export const SuperiorApprovalsPanel: React.FC<SuperiorApprovalsPanelProps> = ({
               </TabsTrigger>
             </TabsList>
 
-            {/* Tab 1: Pending Task Approvals */}
+            {/* Tab 1: Superior Approvals & Final Admin Verification */}
             <TabsContent value="approvals" className="space-y-3 mt-4">
               {pendingTasks.length === 0 ? (
                 <div className="text-center py-8 text-muted-foreground border border-dashed rounded-xl">
                   <CheckCircle2 className="w-9 h-9 mx-auto mb-2 text-emerald-500 opacity-70" />
-                  <p className="text-sm font-medium">All caught up! No pending task approvals.</p>
+                  <p className="text-sm font-medium">All caught up! No tasks pending approval or final verification.</p>
                 </div>
               ) : (
-                pendingTasks.map((task) => (
-                  <div
-                    key={task.id}
-                    className="p-4 rounded-xl border border-indigo-500/25 bg-indigo-500/5 flex flex-col md:flex-row md:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-sm text-foreground">{task.title}</span>
-                        {task.task_identification_code && (
-                          <Badge variant="outline" className="font-mono text-[10px]">
-                            {task.task_identification_code}
+                pendingTasks.map((task) => {
+                  const awaitingVerify = isAwaitingAdminVerification(task);
+                  return (
+                    <div
+                      key={task.id}
+                      className={`p-4 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+                        awaitingVerify
+                          ? 'border-violet-500/35 bg-violet-500/5'
+                          : 'border-indigo-500/25 bg-indigo-500/5'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm text-foreground">{task.title}</span>
+                          {task.task_identification_code && (
+                            <Badge variant="outline" className="font-mono text-[10px]">
+                              {task.task_identification_code}
+                            </Badge>
+                          )}
+                          <Badge variant="outline" className="text-[10px] capitalize">
+                            {task.priority}
                           </Badge>
-                        )}
-                        <Badge variant="outline" className="text-[10px] capitalize">
-                          {task.priority}
-                        </Badge>
+                          <Badge
+                            variant="outline"
+                            className={
+                              awaitingVerify
+                                ? 'text-[10px] bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/35'
+                                : 'text-[10px] bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30'
+                            }
+                          >
+                            {awaitingVerify ? 'Awaiting Admin Final Verification' : 'Pending Superior Approval'}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Employee(s):{' '}
+                          <strong className="text-foreground">
+                            {task.assigneeNames.join(', ') || 'Unassigned'}
+                          </strong>
+                          {awaitingVerify && task.approved_at ? (
+                            <>
+                              {' • '}
+                              <span className="text-violet-700 dark:text-violet-300 font-medium">
+                                Superior Approved by {task.approverName || 'Superior'} on {formatAuditTimestamp(task.approved_at)}
+                              </span>
+                            </>
+                          ) : (
+                            task.completed_at && (
+                              <> • Submitted {new Date(task.completed_at).toLocaleString()}</>
+                            )
+                          )}
+                        </p>
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        Employee(s):{' '}
-                        <strong className="text-foreground">
-                          {task.assigneeNames.join(', ') || 'Unassigned'}
-                        </strong>
-                        {task.completed_at && (
-                          <> • Submitted {new Date(task.completed_at).toLocaleString()}</>
-                        )}
-                      </p>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {task.proof_photo_url && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {task.proof_photo_url && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs"
+                            onClick={() => window.open(task.proof_photo_url!, '_blank')}
+                          >
+                            <Eye className="h-3.5 w-3.5 mr-1" />
+                            Proof
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="outline"
                           className="text-xs"
-                          onClick={() => window.open(task.proof_photo_url!, '_blank')}
+                          onClick={() =>
+                            navigate(
+                              `/tasks?taskId=${task.id}${isAdmin && awaitingVerify ? '&review=admin_verify' : '&review=superior'}`,
+                            )
+                          }
                         >
                           <Eye className="h-3.5 w-3.5 mr-1" />
-                          Proof
+                          View
                         </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="text-xs"
-                        onClick={() => navigate(`/tasks?taskId=${task.id}`)}
-                      >
-                        Details
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="success"
-                        className="text-xs"
-                        disabled={busyId === task.id}
-                        onClick={() => handleApproveTask(task)}
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
-                        Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        className="text-xs"
-                        disabled={busyId === task.id}
-                        onClick={() => handleRejectTask(task)}
-                      >
-                        <XCircle className="h-3.5 w-3.5 mr-1" />
-                        Reject
-                      </Button>
+                        {isAdmin ? (
+                          <Button
+                            size="sm"
+                            variant="success"
+                            className="text-xs font-semibold"
+                            disabled={busyId === task.id}
+                            onClick={() => handleAdminVerifyTask(task)}
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5 mr-1" />
+                            Verify &amp; Complete
+                          </Button>
+                        ) : !awaitingVerify ? (
+                          <Button
+                            size="sm"
+                            variant="success"
+                            className="text-xs"
+                            disabled={busyId === task.id}
+                            onClick={() => handleApproveTask(task)}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                            Approve
+                          </Button>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="text-[11px] py-1 px-2.5 bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/30"
+                          >
+                            Sent to Admin
+                          </Badge>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          className="text-xs"
+                          disabled={busyId === task.id}
+                          onClick={() => handleRejectTask(task)}
+                        >
+                          <XCircle className="h-3.5 w-3.5 mr-1" />
+                          Reject
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </TabsContent>
 

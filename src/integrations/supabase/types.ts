@@ -693,6 +693,8 @@ export type Database = {
           task_identification_code: string | null
           title: string
           updated_at: string | null
+          verified_at: string | null
+          verified_by: string | null
         }
         Insert: {
           allow_employee_edit?: boolean
@@ -721,6 +723,8 @@ export type Database = {
           task_identification_code?: string | null
           title: string
           updated_at?: string | null
+          verified_at?: string | null
+          verified_by?: string | null
         }
         Update: {
           allow_employee_edit?: boolean
@@ -749,6 +753,8 @@ export type Database = {
           task_identification_code?: string | null
           title?: string
           updated_at?: string | null
+          verified_at?: string | null
+          verified_by?: string | null
         }
         Relationships: []
       }

@@ -61,6 +61,17 @@ export const buildSuperiorTaskReviewLink = (
   return buildTaskLink(taskId, taskCode, { review: 'superior' });
 };
 
+/**
+ * Build a direct Admin Final Verification deep link that opens the task modal
+ * immediately with Superior Approval info + Verify & Complete / Reject actions.
+ */
+export const buildAdminVerificationLink = (
+  taskId?: string | null,
+  taskCode?: string | null,
+): string => {
+  return buildTaskLink(taskId, taskCode, { review: 'admin_verify' });
+};
+
 export type WhatsAppMessageType = 'text' | 'image' | 'video' | 'audio' | 'pdf';
 
 export interface WhatsAppMessage {
@@ -870,6 +881,190 @@ export const sendSuperiorTaskCreatedNotification = async ({
   caption += `✅ Approve  |  ❌ Reject  |  👁️ View Full Details\n\n`;
   caption += `🔗 *Open Task Directly (Deep Link):*\n${deepLink}\n\n`;
   caption += `_Design Asia Group — TaskVision Superior Authorization System_`;
+
+  return sendWhatsAppMessage({
+    number: formattedPhone,
+    type: 'text',
+    message: caption,
+  });
+};
+
+interface AdminFinalVerificationNotificationParams {
+  adminName?: string;
+  adminPhone: string;
+  superiorName: string;
+  approvedAt: string;
+  employeeNames: string[];
+  taskId: string;
+  taskCode?: string | null;
+  taskTitle: string;
+  taskDescription?: string | null;
+  priority?: string;
+  createdAt?: string | null;
+  dueDate?: string | null;
+  estimatedHours?: number | null;
+  taskLink?: string;
+}
+
+/**
+ * Send WhatsApp notification to Admin(s) immediately after a Superior approves a task.
+ * Includes Superior's name, exact approval timestamp, duration, and a direct deep link
+ * to perform Final Admin Verification (the only step that completes the task).
+ */
+export const sendAdminFinalVerificationNotification = async ({
+  adminName,
+  adminPhone,
+  superiorName,
+  approvedAt,
+  employeeNames,
+  taskId,
+  taskCode,
+  taskTitle,
+  taskDescription,
+  priority,
+  createdAt,
+  dueDate,
+  estimatedHours,
+  taskLink,
+}: AdminFinalVerificationNotificationParams): Promise<boolean> => {
+  const formattedPhone = formatPhoneNumber(adminPhone);
+  const displayTaskId = taskCode || taskId.slice(0, 8).toUpperCase();
+  const deepLink = taskLink || buildAdminVerificationLink(taskId, taskCode);
+
+  const approvedDateObj = new Date(approvedAt);
+  const formattedApprovedTimestamp = !Number.isNaN(approvedDateObj.getTime())
+    ? approvedDateObj.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      })
+    : approvedAt;
+
+  const createdDateObj = createdAt ? new Date(createdAt) : null;
+  const dueDateObj = dueDate ? new Date(dueDate) : null;
+
+  let durationLabel = 'Not specified';
+  if (dueDateObj && !Number.isNaN(dueDateObj.getTime())) {
+    const startRef = createdDateObj && !Number.isNaN(createdDateObj.getTime()) ? createdDateObj : new Date();
+    const diffDays = Math.max(0, Math.ceil((dueDateObj.getTime() - startRef.getTime()) / (1000 * 60 * 60 * 24)));
+    durationLabel = diffDays === 0 ? 'Same day (< 1 day)' : diffDays === 1 ? '1 Day' : `${diffDays} Days`;
+  } else if (estimatedHours && estimatedHours > 0) {
+    const estDays = Math.ceil(estimatedHours / 8);
+    durationLabel = `~${estDays} Day${estDays > 1 ? 's' : ''} (${estimatedHours}h est.)`;
+  }
+
+  const formattedDue =
+    dueDateObj && !Number.isNaN(dueDateObj.getTime())
+      ? dueDateObj.toLocaleString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })
+      : 'Not set';
+
+  const employeeListText = employeeNames.length > 0 ? employeeNames.join(', ') : 'Assigned Team';
+
+  let caption = `*🛡️ Final Admin Verification Required*\n\n`;
+  caption += `Hello${adminName ? ` *${adminName}*` : ' *Admin*'},\n\n`;
+  caption += `Superior *${superiorName}* has approved the following task and forwarded it to you for *Final Admin Verification*.\n\n`;
+  caption += `━━━━━━━━━━━━━━━━━━━━\n`;
+  caption += `*✅ Superior Approval Record*\n`;
+  caption += `━━━━━━━━━━━━━━━━━━━━\n`;
+  caption += `*Approved By:* ${superiorName}\n`;
+  caption += `*Approval Timestamp:* 🕒 ${formattedApprovedTimestamp}\n\n`;
+  caption += `━━━━━━━━━━━━━━━━━━━━\n`;
+  caption += `*📝 Task Summary*\n`;
+  caption += `━━━━━━━━━━━━━━━━━━━━\n`;
+  caption += `*Task ID:* ${displayTaskId}\n`;
+  caption += `*Title:* ${taskTitle}\n`;
+  caption += `*Employee(s):* ${employeeListText}\n`;
+  if (priority) {
+    caption += `*Priority:* ${getPriorityEmoji(priority)} ${priority.toUpperCase()}\n`;
+  }
+  caption += `*Duration:* ⏱️ ${durationLabel}\n`;
+  caption += `*Due Date:* 📅 ${formattedDue}\n`;
+  if (taskDescription && taskDescription.trim()) {
+    const trimmed =
+      taskDescription.trim().length > 200
+        ? `${taskDescription.trim().slice(0, 197)}...`
+        : taskDescription.trim();
+    caption += `*Details:* ${trimmed}\n`;
+  }
+  caption += `━━━━━━━━━━━━━━━━━━━━\n\n`;
+  caption += `⚠️ *Note:* This task will remain *Pending Final Verification* and will NOT be marked as Completed until you verify it.\n\n`;
+  caption += `*⚡ Admin Final Actions:*\n`;
+  caption += `🛡️ Verify & Complete  |  ❌ Reject  |  👁️ View Details\n\n`;
+  caption += `🔗 *Open Task for Final Verification:*\n${deepLink}\n\n`;
+  caption += `_Design Asia Group — TaskVision Final Verification Workflow_`;
+
+  return sendWhatsAppMessage({
+    number: formattedPhone,
+    type: 'text',
+    message: caption,
+  });
+};
+
+interface TaskVerifiedCompletedNotificationParams {
+  recipientName?: string;
+  recipientPhone: string;
+  adminName: string;
+  verifiedAt: string;
+  superiorName?: string | null;
+  taskId: string;
+  taskCode?: string | null;
+  taskTitle: string;
+  taskLink?: string;
+}
+
+/**
+ * Send WhatsApp notification to Superior / Employee(s) once Admin completes Final Verification.
+ */
+export const sendTaskVerifiedCompletedNotification = async ({
+  recipientName,
+  recipientPhone,
+  adminName,
+  verifiedAt,
+  superiorName,
+  taskId,
+  taskCode,
+  taskTitle,
+  taskLink,
+}: TaskVerifiedCompletedNotificationParams): Promise<boolean> => {
+  const formattedPhone = formatPhoneNumber(recipientPhone);
+  const displayTaskId = taskCode || taskId.slice(0, 8).toUpperCase();
+  const deepLink = taskLink || buildTaskLink(taskId, taskCode);
+
+  const verifiedDateObj = new Date(verifiedAt);
+  const formattedVerifiedTime = !Number.isNaN(verifiedDateObj.getTime())
+    ? verifiedDateObj.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      })
+    : verifiedAt;
+
+  let caption = `*🎉 Task Finally Verified & Completed*\n\n`;
+  caption += `Hello${recipientName ? ` *${recipientName}*` : ''},\n\n`;
+  caption += `Your task has passed *Final Admin Verification* and is now marked as *Successfully Completed*!\n\n`;
+  caption += `*Task ID:* ${displayTaskId}\n`;
+  caption += `*Task:* ${taskTitle}\n`;
+  if (superiorName) {
+    caption += `*Superior Approved By:* ${superiorName}\n`;
+  }
+  caption += `*Verified By (Admin):* ${adminName}\n`;
+  caption += `*Verified At:* 🕒 ${formattedVerifiedTime}\n\n`;
+  caption += `🔗 *View Completed Task:* ${deepLink}\n\n`;
+  caption += `_Design Asia Group — TaskVision_`;
 
   return sendWhatsAppMessage({
     number: formattedPhone,
