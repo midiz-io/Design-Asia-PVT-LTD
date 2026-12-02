@@ -2,9 +2,11 @@ import React, { ReactNode, useCallback, useEffect, useMemo, useState } from 'rea
 import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'next-themes';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePermissions } from '@/contexts/PermissionContext';
 import { useTour } from '@/contexts/TourContext';
+import { prefetchTasks } from '@/hooks/useTasks';
 import { Button } from '@/components/ui/button';
 import { MaterialIcon } from '@/components/ui/material-icon';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -57,6 +59,7 @@ const Layout = ({ children }: LayoutProps) => {
   const { canEdit, hasAccess } = usePermissions();
   const { startTour } = useTour();
   const { theme, resolvedTheme, setTheme } = useTheme();
+  const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -179,6 +182,25 @@ const Layout = ({ children }: LayoutProps) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Background idle prefetch for Tasks route + task records so /tasks opens with zero delay
+  useEffect(() => {
+    if (!user?.id || !hasAccess('tasks') || location.pathname === '/tasks') return;
+
+    const warmTasks = () => {
+      void import('@/pages/Tasks');
+      prefetchTasks(queryClient, user.id);
+    };
+
+    const win = window as any;
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(warmTasks, { timeout: 1200 });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+
+    const timer = window.setTimeout(warmTasks, 350);
+    return () => window.clearTimeout(timer);
+  }, [user?.id, hasAccess, location.pathname, queryClient]);
+
   const prefetchRoute = (path: string) => {
     switch (path) {
       case '/dashboard/admin':
@@ -187,7 +209,10 @@ const Layout = ({ children }: LayoutProps) => {
       case '/dashboard/supervisor': import('@/pages/dashboards/SupervisorDashboard'); break;
       case '/dashboard/employee': import('@/pages/dashboards/EmployeeDashboard'); break;
       case '/jobs': import('@/pages/Jobs'); break;
-      case '/tasks': import('@/pages/Tasks'); break;
+      case '/tasks':
+        import('@/pages/Tasks');
+        prefetchTasks(queryClient, user?.id);
+        break;
       case '/team': import('@/pages/AdminTeamManagement'); break;
       case '/chat': import('@/pages/Chat'); break;
       case '/petty-cash': import('@/pages/PettyCash'); break;
@@ -244,6 +269,7 @@ const Layout = ({ children }: LayoutProps) => {
                   to={item.path}
                   onClick={onSelectItem}
                   onMouseEnter={() => prefetchRoute(item.path)}
+                  onPointerDown={() => prefetchRoute(item.path)}
                   className={cn(
                     'group flex items-center rounded-full transition-all duration-200 select-none',
                     collapsed

@@ -18,9 +18,9 @@ import {
   FileText,
   Eye,
   Loader2,
-  CheckCircle2,
   AlertTriangle,
   UserPlus,
+  Users,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
 import {
@@ -54,6 +54,8 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
   directory = [],
 }) => {
   const [recipientEmail, setRecipientEmail] = useState('');
+  const [ccEmail, setCcEmail] = useState('');
+  const [quickAddTarget, setQuickAddTarget] = useState<'to' | 'cc'>('to');
   const [subject, setSubject] = useState('');
   const [customMessage, setCustomMessage] = useState('');
   const [showTemplatePreview, setShowTemplatePreview] = useState(true);
@@ -75,6 +77,17 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
 
   const handleQuickAddRecipient = (email: string) => {
     if (!email) return;
+    if (quickAddTarget === 'cc') {
+      const currentList = ccEmail
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!currentList.includes(email)) {
+        setCcEmail([...currentList, email].join(', '));
+      }
+      return;
+    }
+
     const currentList = recipientEmail
       .split(',')
       .map((s) => s.trim())
@@ -99,7 +112,7 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipientEmail.trim()) {
-      Alert.error('Receiver Required', 'Please enter at least one receiver email address.');
+      Alert.error('Receiver Required', 'Please enter at least one receiver email address (To).');
       return;
     }
 
@@ -111,6 +124,7 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
 
       const result = await sendReportEmail({
         to: recipientEmail.trim(),
+        cc: ccEmail.trim() || undefined,
         subject: subject.trim() || `Design Asia Group — ${payload.title}`,
         reportTitle: payload.title,
         dateRangeLabel: payload.dateRangeLabel,
@@ -132,11 +146,14 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
       });
 
       if (result.success) {
+        const toText = result.recipients?.join(', ') || recipientEmail.trim();
+        const ccText = result.cc && result.cc.length > 0 ? ` (CC: ${result.cc.join(', ')})` : '';
         Alert.success(
           'Report Email Sent',
-          `Noreply PDF report dispatched to ${result.recipients?.join(', ') || recipientEmail}.`,
+          `Noreply PDF report dispatched to ${toText}${ccText}.`,
         );
         setRecipientEmail('');
+        setCcEmail('');
         setCustomMessage('');
         onOpenChange(false);
       } else if (result.configured === false) {
@@ -171,10 +188,10 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
         </DialogHeader>
 
         <form onSubmit={handleSend} className="space-y-4 pt-1">
-          {/* Receiver Input */}
+          {/* Receiver (To) Input */}
           <div className="space-y-2">
             <Label htmlFor="report-receiver-email" className="font-semibold">
-              Receiver Email Address(es) *
+              To (Receiver Email Address) *
             </Label>
             <Input
               id="report-receiver-email"
@@ -182,31 +199,78 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
               placeholder="manager@designasia.biz, director@designasia.biz"
               value={recipientEmail}
               onChange={(e) => setRecipientEmail(e.target.value)}
+              onFocus={() => setQuickAddTarget('to')}
               required
             />
+          </div>
+
+          {/* Carbon Copy (CC) Input */}
+          <div className="space-y-2">
+            <Label htmlFor="report-cc-email" className="font-semibold flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5 text-primary" />
+              CC (Carbon Copy)
+              <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
+            </Label>
+            <Input
+              id="report-cc-email"
+              type="text"
+              placeholder="supervisor@designasia.biz, hr@designasia.biz"
+              value={ccEmail}
+              onChange={(e) => setCcEmail(e.target.value)}
+              onFocus={() => setQuickAddTarget('cc')}
+            />
             <p className="text-[11px] text-muted-foreground">
-              Separate multiple recipient addresses with commas (max 10 recipients). Sent from{' '}
-              <code className="px-1 py-0.5 rounded bg-muted text-foreground">noreply@designasia.biz</code>.
+              Separate multiple addresses with commas (max 15 total recipients across To &amp; CC). Sent as a branded{' '}
+              <strong className="text-foreground">No-Reply</strong> email from Design Asia Group.
             </p>
 
             {directory.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[11px] text-muted-foreground flex items-center gap-1 mr-1">
-                  <UserPlus className="h-3 w-3" /> Quick add:
-                </span>
-                {directory
-                  .filter((u) => u.email)
-                  .slice(0, 6)
-                  .map((u) => (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground flex items-center gap-1 mr-1">
+                    <UserPlus className="h-3 w-3" /> Quick add to:
+                  </span>
+                  <div className="inline-flex rounded-full border border-border bg-muted/50 p-0.5 text-[10px]">
                     <button
-                      key={u.id}
                       type="button"
-                      onClick={() => handleQuickAddRecipient(u.email)}
-                      className="text-[11px] px-2 py-0.5 rounded-full border border-border bg-surface-container/60 hover:bg-primary/10 hover:border-primary/40 hover:text-primary transition-colors"
+                      onClick={() => setQuickAddTarget('to')}
+                      className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${
+                        quickAddTarget === 'to'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
                     >
-                      {u.full_name} ({u.role})
+                      To
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => setQuickAddTarget('cc')}
+                      className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${
+                        quickAddTarget === 'cc'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      CC
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {directory
+                    .filter((u) => u.email)
+                    .slice(0, 6)
+                    .map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => handleQuickAddRecipient(u.email)}
+                        className="text-[11px] px-2 py-0.5 rounded-full border border-border bg-surface-container/60 hover:bg-primary/10 hover:border-primary/40 hover:text-primary transition-colors"
+                      >
+                        + {u.full_name} ({u.role})
+                      </button>
+                    ))}
+                </div>
               </div>
             )}
           </div>
@@ -289,6 +353,23 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
                   </Badge>
                 </div>
 
+                {(recipientEmail.trim() || ccEmail.trim()) && (
+                  <div className="text-[11px] space-y-1 p-2.5 rounded-lg bg-surface-container/50 border border-border/60">
+                    {recipientEmail.trim() && (
+                      <div className="truncate">
+                        <span className="font-semibold text-muted-foreground mr-1.5">To:</span>
+                        <span className="text-foreground">{recipientEmail.trim()}</span>
+                      </div>
+                    )}
+                    {ccEmail.trim() && (
+                      <div className="truncate">
+                        <span className="font-semibold text-muted-foreground mr-1.5">CC:</span>
+                        <span className="text-foreground">{ccEmail.trim()}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="space-y-1">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
                     Design Asia Group (Pvt) Ltd • Official Report
@@ -338,7 +419,7 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
             </div>
           )}
 
-          {/* Server Configuration Guidance Banner (only shown if env vars aren't configured yet) */}
+          {/* Server Configuration Guidance Banner */}
           {configWarning && (
             <div className="p-3.5 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 text-xs space-y-1.5">
               <div className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-300">
@@ -346,14 +427,6 @@ export const ReportEmailDialog: React.FC<ReportEmailDialogProps> = ({
                 Email Server Credentials Required
               </div>
               <p className="text-amber-800 dark:text-amber-200/90 leading-relaxed">{configWarning}</p>
-              <p className="text-amber-800/80 dark:text-amber-300/80">
-                Set <code className="px-1 rounded bg-amber-200/60 dark:bg-amber-900">SMTP_HOST</code>,{' '}
-                <code className="px-1 rounded bg-amber-200/60 dark:bg-amber-900">SMTP_PORT</code>,{' '}
-                <code className="px-1 rounded bg-amber-200/60 dark:bg-amber-900">SMTP_USER</code>,{' '}
-                <code className="px-1 rounded bg-amber-200/60 dark:bg-amber-900">SMTP_PASS</code> (or{' '}
-                <code className="px-1 rounded bg-amber-200/60 dark:bg-amber-900">RESEND_API_KEY</code>) and{' '}
-                <code className="px-1 rounded bg-amber-200/60 dark:bg-amber-900">NOREPLY_EMAIL=noreply@designasia.biz</code> in Vercel / <code>.env</code>.
-              </p>
             </div>
           )}
 

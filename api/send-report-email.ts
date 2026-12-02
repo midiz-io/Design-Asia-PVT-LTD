@@ -27,6 +27,7 @@ export interface ReportEmailSummary {
 
 export interface SendReportEmailPayload {
   to: string | string[];
+  cc?: string | string[];
   subject: string;
   reportTitle: string;
   dateRangeLabel: string;
@@ -331,25 +332,36 @@ export async function dispatchReportEmail(
     };
   }
 
-  const rawRecipients = Array.isArray(payload.to)
-    ? payload.to
-    : String(payload.to || '')
-        .split(/[,;\s]+/)
-        .map((e) => e.trim())
-        .filter(Boolean);
+  const parseEmailList = (input?: string | string[]): string[] => {
+    if (!input) return [];
+    const list = Array.isArray(input)
+      ? input
+      : String(input)
+          .split(/[,;\s]+/)
+          .map((e) => e.trim())
+          .filter(Boolean);
+    return Array.from(new Set(list.map((e) => e.trim()).filter(Boolean)));
+  };
 
-  const uniqueRecipients = Array.from(new Set(rawRecipients));
+  const uniqueRecipients = parseEmailList(payload.to);
+  const toLowerSet = new Set(uniqueRecipients.map((e) => e.toLowerCase()));
+  const uniqueCc = parseEmailList(payload.cc).filter((e) => !toLowerSet.has(e.toLowerCase()));
 
   if (uniqueRecipients.length === 0) {
-    return { status: 400, body: { error: 'At least one receiver email address is required.' } };
+    return { status: 400, body: { error: 'At least one receiver email address (To) is required.' } };
   }
-  if (uniqueRecipients.length > 10) {
-    return { status: 400, body: { error: 'Maximum 10 recipients allowed per email dispatch.' } };
+  if (uniqueRecipients.length + uniqueCc.length > 15) {
+    return { status: 400, body: { error: 'Maximum 15 total recipients (To + CC) allowed per email dispatch.' } };
   }
 
   const invalidEmail = uniqueRecipients.find((email) => !EMAIL_REGEX.test(email));
   if (invalidEmail) {
-    return { status: 400, body: { error: `Invalid email address: ${invalidEmail}` } };
+    return { status: 400, body: { error: `Invalid receiver (To) email address: ${invalidEmail}` } };
+  }
+
+  const invalidCc = uniqueCc.find((email) => !EMAIL_REGEX.test(email));
+  if (invalidCc) {
+    return { status: 400, body: { error: `Invalid CC email address: ${invalidCc}` } };
   }
 
   if (!payload.pdfBase64) {
@@ -418,6 +430,7 @@ export async function dispatchReportEmail(
       from: fromHeader,
       replyTo: replyToEmail,
       to: uniqueRecipients.join(', '),
+      ...(uniqueCc.length > 0 ? { cc: uniqueCc.join(', ') } : {}),
       subject,
       html,
       text: `${payload.reportTitle} (${payload.dateRangeLabel})\n\nTotal Tasks: ${payload.summary?.totalTasks ?? 0}\nCompleted: ${payload.summary?.completedTasks ?? 0}\nCompletion Rate: ${(payload.summary?.completionRate ?? 0).toFixed(1)}%\n\nPlease open the attached PDF (${safeFileName}) to view the full report.\n\nThis is an automated no-reply email from Design Asia Group.`,
@@ -435,6 +448,7 @@ export async function dispatchReportEmail(
         provider: 'smtp',
         messageId: info.messageId,
         recipients: uniqueRecipients,
+        cc: uniqueCc,
         from: fromHeader,
         fileName: safeFileName,
       },
@@ -443,7 +457,7 @@ export async function dispatchReportEmail(
 
   // Option 2: Resend HTTP API
   if (resendApiKey) {
-    const html = buildBrandedReportEmailHtml(payload, LOGO_PUBLIC_URL, noreplyEmail);
+    const html = buildBrandedReportEmailHtml(payload, LOGO_PUBLIC_URL, replyToEmail);
 
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -453,8 +467,9 @@ export async function dispatchReportEmail(
       },
       body: JSON.stringify({
         from: fromHeader,
-        reply_to: noreplyEmail,
+        reply_to: replyToEmail,
         to: uniqueRecipients,
+        ...(uniqueCc.length > 0 ? { cc: uniqueCc } : {}),
         subject,
         html,
         attachments: [
@@ -489,6 +504,7 @@ export async function dispatchReportEmail(
         provider: 'resend',
         messageId: (data as any)?.id,
         recipients: uniqueRecipients,
+        cc: uniqueCc,
         from: fromHeader,
         fileName: safeFileName,
       },

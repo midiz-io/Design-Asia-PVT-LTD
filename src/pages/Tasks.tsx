@@ -13,7 +13,7 @@ import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { useTimer } from '@/contexts/TimerContext';
 import { TaskTimer } from '@/components/TaskTimer';
-import { Plus, CheckCircle, Clock, AlertCircle, CheckSquare, Users, Filter, Eye, Edit, Trash2, MapPin, FileCheck, File, X, Camera, TrendingUp, Award, Target, Link2, ChevronDown, Search, ArrowLeft, Mic, Send, MessageSquare, Image, Lock, Unlock, ShieldCheck } from 'lucide-react';
+import { Plus, CheckCircle, Clock, AlertCircle, CheckSquare, Users, Filter, Eye, Edit, Trash2, MapPin, FileCheck, File, X, XCircle, Camera, TrendingUp, Award, Target, Link2, ChevronDown, Search, ArrowLeft, Mic, Send, MessageSquare, Image, Lock, Unlock, ShieldCheck, Calendar, Timer } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
 import FileUpload from '@/components/FileUpload';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -31,11 +31,9 @@ import Layout from '@/components/Layout';
 import Alert from '@/utils/alert';
 import CameraCapture from '@/components/CameraCapture';
 import ProofUploadDialog from '@/components/ProofUploadDialog';
-import { downloadTasksInvoiceSvg } from '@/utils/svgInvoice';
-import { downloadTasksInvoicePngPortrait, downloadTasksInvoicePngLandscape } from '@/utils/pngInvoice';
-import { buildTaskLink, sendTaskAssignmentNotification, sendTaskApprovalRequestNotification, sendTaskCommentNotification, sendEmployeeSelfTaskNotification, sendSupervisorTaskCompletionNotification, sendTaskClarificationRequestNotification, uploadImageToGeekHirusha } from '@/utils/whatsapp';
+import { buildTaskLink, buildSuperiorTaskReviewLink, sendTaskAssignmentNotification, sendTaskApprovalRequestNotification, sendTaskCommentNotification, sendEmployeeSelfTaskNotification, sendSuperiorTaskCreatedNotification, sendSupervisorTaskCompletionNotification, sendTaskClarificationRequestNotification, uploadImageToGeekHirusha } from '@/utils/whatsapp';
 import { useTasks } from '@/hooks/useTasks';
-import { TasksSkeleton } from '@/components/skeletons/TasksSkeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useQueryClient } from '@tanstack/react-query';
 
 interface Profile {
@@ -206,7 +204,9 @@ const MemoizedKanbanCard = React.memo(({ task, renderCard }: { task: any, render
     prevProps.task.status === nextProps.task.status &&
     prevProps.task.priority === nextProps.task.priority &&
     prevProps.task.updated_at === nextProps.task.updated_at &&
-    prevProps.task.allow_employee_edit === nextProps.task.allow_employee_edit
+    prevProps.task.allow_employee_edit === nextProps.task.allow_employee_edit &&
+    prevProps.task.approved_at === nextProps.task.approved_at &&
+    prevProps.task.rejected_at === nextProps.task.rejected_at
   );
 });
 
@@ -217,8 +217,18 @@ const Tasks = () => {
 
   const { tasks = [], isLoading: tasksLoading } = useTasks();
   const queryClient = useQueryClient();
+  const readCachedList = <T,>(key: string): T[] => {
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
   const [employees, setEmployees] = useState<Profile[]>([]);
-  const [adminContacts, setAdminContacts] = useState<Profile[]>([]);
+  const [adminContacts, setAdminContacts] = useState<Profile[]>(() => readCachedList<Profile>('tasks-admin-contacts'));
   const [commentsByTask, setCommentsByTask] = useState<Record<string, TaskComment[]>>({});
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
   const [commentLoadingTasks, setCommentLoadingTasks] = useState<Record<string, boolean>>({});
@@ -231,8 +241,8 @@ const Tasks = () => {
     end: number;
   } | null>(null);
   const commentInputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [geofences, setGeofences] = useState<Geofence[]>([]);
+  const [jobs, setJobs] = useState<Job[]>(() => readCachedList<Job>('tasks-jobs'));
+  const [geofences, setGeofences] = useState<Geofence[]>(() => readCachedList<Geofence>('tasks-geofences'));
   const [createOpen, setCreateOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -382,6 +392,84 @@ const Tasks = () => {
       .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
 
+  // Compute task duration in days, remaining/overdue countdown, and completion % for Superior View & notifications
+  const getTaskDurationSummary = useCallback((task: Task) => {
+    const createdAt = task.created_at ? new Date(task.created_at) : new Date();
+    const dueAt = task.due_date ? new Date(task.due_date) : null;
+    const now = new Date();
+    const msPerDay = 1000 * 60 * 60 * 24;
+
+    let totalDays: number | null = null;
+    let totalDurationLabel = 'Not specified';
+    let remainingLabel = 'No deadline set';
+    let remainingTone: 'success' | 'warning' | 'danger' | 'neutral' = 'neutral';
+
+    if (dueAt && !Number.isNaN(dueAt.getTime())) {
+      const spanMs = dueAt.getTime() - createdAt.getTime();
+      totalDays = Math.max(0, Math.ceil(spanMs / msPerDay));
+      if (totalDays === 0) {
+        totalDurationLabel = 'Same Day (< 1 Day)';
+      } else if (totalDays === 1) {
+        totalDurationLabel = '1 Day';
+      } else {
+        totalDurationLabel = `${totalDays} Days`;
+      }
+
+      if (task.status === 'completed') {
+        remainingLabel = 'Completed';
+        remainingTone = 'success';
+      } else {
+        const remMs = dueAt.getTime() - now.getTime();
+        if (remMs < 0) {
+          const overdueDays = Math.max(1, Math.ceil(Math.abs(remMs) / msPerDay));
+          remainingLabel = `Overdue by ${overdueDays} Day${overdueDays > 1 ? 's' : ''}`;
+          remainingTone = 'danger';
+        } else if (remMs < msPerDay) {
+          const hrsLeft = Math.max(1, Math.ceil(remMs / (1000 * 60 * 60)));
+          remainingLabel = `Due Today (${hrsLeft}h left)`;
+          remainingTone = 'warning';
+        } else {
+          const daysLeft = Math.ceil(remMs / msPerDay);
+          remainingLabel = `${daysLeft} Day${daysLeft > 1 ? 's' : ''} Remaining`;
+          remainingTone = daysLeft <= 2 ? 'warning' : 'success';
+        }
+      }
+    } else if (task.estimated_hours && task.estimated_hours > 0) {
+      const estDays = Math.ceil(task.estimated_hours / 8);
+      totalDays = estDays;
+      totalDurationLabel = `~${estDays} Day${estDays > 1 ? 's' : ''} (${task.estimated_hours}h)`;
+      remainingLabel = task.status === 'completed' ? 'Completed' : 'Based on Est. Hours';
+      remainingTone = task.status === 'completed' ? 'success' : 'neutral';
+    }
+
+    const elapsedDays = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / msPerDay));
+    const spentHours = Number(((task.spent_seconds || 0) / 3600).toFixed(1));
+    const progressByStatus: Record<string, number> = {
+      not_started: 0,
+      pending: 10,
+      in_progress: 55,
+      pending_approval: 80,
+      completed: 100,
+      rejected: 15,
+      cancelled: 0,
+    };
+    const completionPct =
+      task.status === 'in_progress' && task.estimated_hours && task.estimated_hours > 0 && task.spent_seconds
+        ? Math.min(90, Math.max(15, Math.round((task.spent_seconds / (task.estimated_hours * 3600)) * 100)))
+        : (progressByStatus[task.status] ?? 0);
+
+    return {
+      totalDays,
+      totalDurationLabel,
+      remainingLabel,
+      remainingTone,
+      elapsedDays,
+      spentHours,
+      estimatedHours: task.estimated_hours || null,
+      completionPct,
+    };
+  }, []);
+
   // Helper function to convert UTC date to local datetime-local format
   const formatDateForInput = (dateString: string | null): string => {
     if (!dateString) return '';
@@ -448,10 +536,11 @@ const Tasks = () => {
 
     if (!open) {
       setSelectedTask(null);
-      if (searchParams.get('taskId') || searchParams.get('taskCode')) {
+      if (searchParams.get('taskId') || searchParams.get('taskCode') || searchParams.get('review')) {
         const params = new URLSearchParams(searchParams);
         params.delete('taskId');
         params.delete('taskCode');
+        params.delete('review');
         setSearchParams(params, { replace: true });
       }
     }
@@ -819,30 +908,49 @@ const Tasks = () => {
     if (!checkAccessAndNavigate('tasks')) {
       return;
     }
-    // Run daily carry-over (server-side guarded)
-    supabase.rpc('carry_over_incomplete_tasks')
-      .then((res) => {
-        if (res.error) {
-          console.warn('Carry-over RPC error:', res.error.message);
-        } else {
-          const updated = Array.isArray(res.data) && res.data[0]?.updated_count;
-          if (updated && updated > 0) {
-            console.log(`Carried over ${updated} tasks to today`);
-          }
-        }
-      })
-      .catch((e) => console.warn('Carry-over RPC failed:', e));
 
-    fetchEmployees();
-    fetchJobs();
-    fetchGeofences();
-    fetchAdminContacts();
-    fetchUserSupervisor();
     if (jobIdParam) {
       setCreateOpen(true);
       setFormData((prev) => ({ ...prev, job_id: jobIdParam }));
     }
-  }, [checkAccessAndNavigate, permissionsLoading, jobIdParam, user?.id]);
+
+    // Hydrate cached employees & supervisor synchronously if available
+    const empCacheKey = `tasks-employees-${user?.id}-${isSupervisor && !isAdmin}`;
+    const cachedEmps = readCachedList<Profile>(empCacheKey);
+    if (cachedEmps.length > 0) setEmployees(cachedEmps);
+
+    // Defer secondary metadata fetches & daily carry-over slightly so the primary tasks query gets full network priority
+    const deferTimer = window.setTimeout(() => {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const carryOverKey = `taskvision_carry_over_${todayKey}`;
+      if (!sessionStorage.getItem(carryOverKey)) {
+        sessionStorage.setItem(carryOverKey, '1');
+        void (async () => {
+          try {
+            const res = await (supabase as any).rpc('carry_over_incomplete_tasks');
+            if (res.error) {
+              console.warn('Carry-over RPC error:', res.error.message);
+            } else {
+              const updated = Array.isArray(res.data) && res.data[0]?.updated_count;
+              if (updated && updated > 0) {
+                console.log(`Carried over ${updated} tasks to today`);
+              }
+            }
+          } catch (e) {
+            console.warn('Carry-over RPC failed:', e);
+          }
+        })();
+      }
+
+      void fetchEmployees();
+      void fetchJobs();
+      void fetchGeofences();
+      void fetchAdminContacts();
+      void fetchUserSupervisor();
+    }, 150);
+
+    return () => window.clearTimeout(deferTimer);
+  }, [checkAccessAndNavigate, permissionsLoading, jobIdParam, user?.id, isSupervisor, isAdmin]);
 
   useEffect(() => {
     const taskIdFromUrl = searchParams.get('taskId');
@@ -1396,43 +1504,99 @@ const Tasks = () => {
       const assignedIds = formData.assignee_ids;
       const createdTaskCode = taskData.task_identification_code || formData.task_identification_code || null;
       const createdTaskLink = buildTaskLink(taskData.id, createdTaskCode);
+      const superiorReviewLink = buildSuperiorTaskReviewLink(taskData.id, createdTaskCode);
 
-      // If an employee (non-admin) creates a task, notify their assigned Superior AND Admins
-      if (!isAdmin && userSupervisor) {
-        try {
-          await supabase.from('notifications').insert({
-            user_id: userSupervisor.id,
-            type: 'info',
-            title: 'New Team Member Task Created',
-            message: `${creatorName} created task "${taskData.title}" (Employee edit is locked by default).`,
-            action_url: `/tasks?taskId=${taskData.id}`,
-            action_label: 'Monitor Task',
-          });
-        } catch (err) {
-          console.warn('Failed to send in-app notification to superior:', err);
-        }
+      // Notify assigned Superior(s) of the employee(s) performing this task via WhatsApp (with Deep Link) + In-App Notification
+      try {
+        const targetEmployeeIds = Array.from(
+          new Set(assignedIds.length > 0 ? assignedIds : (user?.id ? [user.id] : [])),
+        );
+        const assignedEmployeeNames = employees
+          .filter((emp) => targetEmployeeIds.includes(emp.id))
+          .map((emp) => emp.full_name || emp.email);
 
-        if (userSupervisor.phone) {
-          try {
-            await sendEmployeeSelfTaskNotification({
-              adminPhone: userSupervisor.phone,
-              adminName: userSupervisor.full_name,
-              employeeName: creatorName,
-              taskId: taskData.id,
-              taskCode: createdTaskCode,
-              taskTitle: taskData.title,
-              taskDescription: taskData.description || undefined,
-              priority: taskData.priority,
-              taskLink: createdTaskLink,
-              createdAt: new Date().toISOString(),
-              latitude: 0,
-              longitude: 0,
-              locationName: 'Task created by assigned team member (Superior monitoring)',
+        const superiorProfileMap = new Map<string, Profile>();
+
+        if (targetEmployeeIds.length > 0) {
+          const { data: supLinks } = await supabase
+            .from('supervisor_employees')
+            .select('supervisor_id, employee_id')
+            .in('employee_id', targetEmployeeIds);
+
+          const superiorIds = Array.from(
+            new Set((supLinks || []).map((l) => l.supervisor_id).filter(Boolean)),
+          );
+
+          if (superiorIds.length > 0) {
+            const { data: supProfiles } = await supabase
+              .from('profiles')
+              .select('id, full_name, email, phone')
+              .in('id', superiorIds);
+
+            (supProfiles || []).forEach((p) => {
+              if (p.id !== user?.id) {
+                superiorProfileMap.set(p.id, p as Profile);
+              }
             });
-          } catch (error) {
-            console.error(`Failed to send WhatsApp notification to superior ${userSupervisor.full_name}:`, error);
           }
         }
+
+        // Fallback to logged-in employee's cached supervisor only when relevant
+        if (
+          userSupervisor &&
+          userSupervisor.id !== user?.id &&
+          !superiorProfileMap.has(userSupervisor.id) &&
+          (superiorProfileMap.size === 0 || targetEmployeeIds.includes(user?.id || ''))
+        ) {
+          superiorProfileMap.set(userSupervisor.id, userSupervisor);
+        }
+
+        const superiorsToNotify = Array.from(superiorProfileMap.values());
+
+        if (superiorsToNotify.length > 0) {
+          // 1. In-app notification with deep link
+          try {
+            await supabase.from('notifications').insert(
+              superiorsToNotify.map((sup) => ({
+                user_id: sup.id,
+                type: 'warning',
+                title: 'New Task Created — Superior Review Required',
+                message: `Task "${taskData.title}" created for ${assignedEmployeeNames.join(', ') || creatorName}. Open to Approve, Reject, or View full duration details.`,
+                action_url: `/tasks?taskId=${taskData.id}&review=superior`,
+                action_label: 'Review Task',
+              })),
+            );
+          } catch (err) {
+            console.warn('Failed to send in-app notification to superior:', err);
+          }
+
+          // 2. WhatsApp notification with direct deep link to Approve / Reject / View
+          for (const sup of superiorsToNotify) {
+            if (sup.phone) {
+              try {
+                await sendSuperiorTaskCreatedNotification({
+                  superiorName: sup.full_name,
+                  superiorPhone: sup.phone,
+                  employeeNames: assignedEmployeeNames.length > 0 ? assignedEmployeeNames : [creatorName],
+                  createdByName: creatorName,
+                  taskId: taskData.id,
+                  taskCode: createdTaskCode,
+                  taskTitle: taskData.title,
+                  taskDescription: taskData.description || undefined,
+                  priority: taskData.priority || 'medium',
+                  createdAt: taskData.created_at || new Date().toISOString(),
+                  dueDate: taskData.due_date || null,
+                  estimatedHours: (taskData as any).estimated_hours || null,
+                  taskLink: superiorReviewLink,
+                });
+              } catch (error) {
+                console.error(`Failed to send WhatsApp notification to superior ${sup.full_name}:`, error);
+              }
+            }
+          }
+        }
+      } catch (supNotifyError) {
+        console.error('Error resolving employee superiors for task creation notification:', supNotifyError);
       }
 
       if (!isAdmin && adminContacts.length > 0) {
@@ -1974,29 +2138,54 @@ const Tasks = () => {
   };
 
   const handleApproveTask = async (taskId: string) => {
-    const targetTask = tasks.find((t) => t.id === taskId);
+    const targetTask = tasks.find((t) => t.id === taskId) || (selectedTask?.id === taskId ? selectedTask : null);
     if (!isTaskAuthority(targetTask)) {
       Alert.error('Authorization Required', 'Only the assigned Superior, Manager, or Admin can approve this task.');
       return;
     }
 
+    const isCompletionApproval = targetTask?.status === 'pending_approval';
     const confirmed = await Alert.confirm(
-      'Approve Task',
-      'Are you sure you want to approve this task?'
+      isCompletionApproval ? 'Approve Task Completion' : 'Approve Task Authorization',
+      isCompletionApproval
+        ? 'Approve this submitted task and mark it as Completed?'
+        : 'Approve and authorize this created task for the assigned employee(s)?',
     );
     if (!confirmed) return;
 
     try {
+      const nowIso = new Date().toISOString();
+      const nextStatus = isCompletionApproval
+        ? 'completed'
+        : targetTask?.status === 'rejected'
+          ? 'not_started'
+          : (targetTask?.status || 'not_started');
+
       const { error } = await supabase
         .from('tasks')
         .update({
-          status: 'completed',
+          status: nextStatus as any,
           approved_by: user?.id,
-          approved_at: new Date().toISOString()
+          approved_at: nowIso,
+          rejected_by: null,
+          rejected_at: null,
+          rejection_reason: null,
         })
         .eq('id', taskId);
 
       if (error) throw error;
+
+      if (selectedTask?.id === taskId) {
+        setSelectedTask({
+          ...selectedTask,
+          status: nextStatus,
+          approved_by: user?.id || null,
+          approved_at: nowIso,
+          rejected_by: null,
+          rejected_at: null,
+          rejection_reason: null,
+        });
+      }
 
       const assigneeIds = getTaskAssigneeIds(targetTask).filter((uid) => uid !== user?.id);
       if (assigneeIds.length > 0) {
@@ -2005,8 +2194,10 @@ const Tasks = () => {
             assigneeIds.map((uid) => ({
               user_id: uid,
               type: 'success',
-              title: 'Task Approved by Superior',
-              message: `${getCurrentUserName()} approved "${targetTask?.title || 'your task'}".`,
+              title: isCompletionApproval ? 'Task Completed & Approved' : 'Task Approved by Superior',
+              message: isCompletionApproval
+                ? `${getCurrentUserName()} approved completion of "${targetTask?.title || 'your task'}".`
+                : `${getCurrentUserName()} approved & authorized your task "${targetTask?.title || 'your task'}".`,
               action_url: `/tasks?taskId=${taskId}`,
               action_label: 'View Task',
             })),
@@ -2016,7 +2207,12 @@ const Tasks = () => {
         }
       }
 
-      Alert.success('Task approved successfully');
+      Alert.success(
+        isCompletionApproval ? 'Task Approved & Completed' : 'Task Authorized by Superior',
+        isCompletionApproval
+          ? 'Task has been marked as completed.'
+          : 'Superior authorization recorded for this task.',
+      );
 
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
     } catch (error: any) {
@@ -2025,7 +2221,7 @@ const Tasks = () => {
   };
 
   const handleRejectTask = async (taskId: string) => {
-    const targetTask = tasks.find((t) => t.id === taskId);
+    const targetTask = tasks.find((t) => t.id === taskId) || (selectedTask?.id === taskId ? selectedTask : null);
     if (!isTaskAuthority(targetTask)) {
       Alert.error('Authorization Required', 'Only the assigned Superior, Manager, or Admin can reject this task.');
       return;
@@ -2054,17 +2250,10 @@ const Tasks = () => {
         return;
       }
 
-      // Get assigned employee IDs
       const assignedEmployeeIds = taskData.task_assignees?.map((ta: any) => ta.user_id) || [];
-
-      // If no employees are assigned, get the employee who completed it (from completed_at)
-      // For pending_approval tasks, the assigned employees are who should redo it
       let employeeIdsToReassign = assignedEmployeeIds;
 
-      // If no assignees found, we might need to get from task history or created_by
-      // For now, we'll use the assigned employees
       if (employeeIdsToReassign.length === 0) {
-        // Fallback: if task was created by someone, assign to them
         if (taskData.created_by) {
           employeeIdsToReassign = [taskData.created_by];
         } else {
@@ -2073,20 +2262,39 @@ const Tasks = () => {
         }
       }
 
-      // Update task: set status to 'in_progress', clear proof photo, keep rejection info
+      const isCompletionSubmission = taskData.status === 'pending_approval';
+      const nextStatus = isCompletionSubmission ? 'in_progress' : 'rejected';
+      const nowIso = new Date().toISOString();
+
       const { error: updateError } = await supabase
         .from('tasks')
         .update({
-          status: 'in_progress',
+          status: nextStatus as any,
+          approved_by: null,
+          approved_at: null,
           rejected_by: user?.id,
-          rejected_at: new Date().toISOString(),
+          rejected_at: nowIso,
           rejection_reason: reason,
-          proof_photo_url: null, // Clear proof photo so employee can re-submit
-          completed_at: null, // Clear completed timestamp
+          proof_photo_url: isCompletionSubmission ? null : taskData.proof_photo_url,
+          completed_at: null,
         })
         .eq('id', taskId);
 
       if (updateError) throw updateError;
+
+      if (selectedTask?.id === taskId) {
+        setSelectedTask({
+          ...selectedTask,
+          status: nextStatus,
+          approved_by: null,
+          approved_at: null,
+          rejected_by: user?.id || null,
+          rejected_at: nowIso,
+          rejection_reason: reason,
+          proof_photo_url: isCompletionSubmission ? null : selectedTask.proof_photo_url,
+          completed_at: null,
+        });
+      }
 
       // Ensure the task is assigned to the employees (in case assignments were removed)
       if (employeeIdsToReassign.length > 0) {
@@ -2420,7 +2628,8 @@ const Tasks = () => {
     });
 
     filteredTasks.forEach((task) => {
-      const key = kanbanColumns.find((col) => col.key === task.status)?.key || 'other';
+      const normalizedStatus = task.status === 'pending' ? 'not_started' : task.status;
+      const key = kanbanColumns.find((col) => col.key === normalizedStatus)?.key || 'not_started';
       if (!grouped[key]) grouped[key] = [];
       grouped[key].push(task);
     });
@@ -2599,6 +2808,11 @@ const Tasks = () => {
                 Overdue
               </Badge>
             )}
+            {task.approved_at && task.status !== 'completed' && (
+              <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+                ✓ Approved
+              </Badge>
+            )}
           </div>
         </div>
       </CardHeader>
@@ -2615,9 +2829,38 @@ const Tasks = () => {
           compact
         />
         <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" variant="ghost" className="text-xs" onClick={() => handleOpenTaskDetails(task)}>
-            <Eye className="w-3 h-3 mr-1" />
-            Details
+          {/* Superior / Admin Quick Icon Actions: Approve | Reject | View */}
+          {isTaskAuthority(task) && !['completed', 'cancelled'].includes(task.status) && (
+            <>
+              {(task.status === 'pending_approval' || !task.approved_at) && (
+                <Button
+                  size="sm"
+                  variant="success"
+                  className="text-xs"
+                  onClick={() => handleApproveTask(task.id)}
+                  title={task.status === 'pending_approval' ? 'Approve Task Completion' : 'Approve & Authorize Task'}
+                >
+                  <CheckCircle className="w-3.5 h-3.5 mr-1" />
+                  Approve
+                </Button>
+              )}
+              {(task.status === 'pending_approval' || task.status !== 'rejected') && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="text-xs"
+                  onClick={() => handleRejectTask(task.id)}
+                  title="Reject Task"
+                >
+                  <XCircle className="w-3.5 h-3.5 mr-1" />
+                  Reject
+                </Button>
+              )}
+            </>
+          )}
+          <Button size="sm" variant="outline" className="text-xs" onClick={() => handleOpenTaskDetails(task)}>
+            <Eye className="w-3.5 h-3.5 mr-1" />
+            View
           </Button>
           {canEdit('tasks') && (
             canEditTaskRecord(task) ? (
@@ -2693,18 +2936,6 @@ const Tasks = () => {
               <Trash2 className="w-3 h-3 mr-1" />
               Delete
             </Button>
-          )}
-          {isTaskAuthority(task) && task.status === 'pending_approval' && (
-            <>
-              <Button size="sm" variant="success" className="text-xs" onClick={() => handleApproveTask(task.id)}>
-                <CheckCircle className="w-3 h-3 mr-1" />
-                Approve
-              </Button>
-              <Button size="sm" variant="destructive" className="text-xs" onClick={() => handleRejectTask(task.id)}>
-                <X className="w-3 h-3 mr-1" />
-                Reject
-              </Button>
-            </>
           )}
           {canEdit('tasks') && task.requires_proof && task.status === 'in_progress' && (
             <Button size="sm" className="text-xs" onClick={() => handleCompleteTask(task.id)}>
@@ -3843,7 +4074,7 @@ const Tasks = () => {
                   const completed = filteredTasks.filter(t => t.status === 'completed').length;
                   const inProgress = filteredTasks.filter(t => t.status === 'in_progress').length;
                   const pendingApproval = filteredTasks.filter(t => t.status === 'pending_approval').length;
-                  const pending = filteredTasks.filter(t => t.status === 'pending').length;
+                  const pending = filteredTasks.filter(t => t.status === 'not_started' || t.status === 'pending').length;
                   const rejected = filteredTasks.filter(t => t.status === 'rejected').length;
                   const overdue = filteredTasks.filter(t =>
                     t.due_date &&
@@ -3868,7 +4099,7 @@ const Tasks = () => {
                           <div className="flex items-center gap-2 w-full sm:w-auto">
                             <span className="text-muted-foreground">{pct}%</span>
                             <div className="flex gap-1 sm:gap-2 flex-wrap">
-                              <Button size="sm" variant="outline" className="text-xs" onClick={() => {
+                              <Button size="sm" variant="outline" className="text-xs" onClick={async () => {
                                 const weekAgo = new Date();
                                 weekAgo.setDate(weekAgo.getDate() - 7);
                                 const rows = filteredTasks
@@ -3882,6 +4113,7 @@ const Tasks = () => {
                                     due_date: t.due_date ? new Date(t.due_date).toLocaleString() : '',
                                     completed_at: (t as any).completed_at ? new Date((t as any).completed_at).toLocaleString() : '',
                                   }));
+                                const { downloadTasksInvoicePngPortrait } = await import('@/utils/pngInvoice');
                                 downloadTasksInvoicePngPortrait(`weekly_tasks_portrait_${new Date().toISOString().slice(0, 10)}`, rows, {
                                   title: 'Weekly Tasks Invoice',
                                   quality: 0.95,
@@ -3892,7 +4124,7 @@ const Tasks = () => {
                                 <span className="sm:hidden">Portrait</span>
                               </Button>
 
-                              <Button size="sm" variant="outline" className="text-xs" onClick={() => {
+                              <Button size="sm" variant="outline" className="text-xs" onClick={async () => {
                                 const weekAgo = new Date();
                                 weekAgo.setDate(weekAgo.getDate() - 7);
                                 const rows = filteredTasks
@@ -3906,6 +4138,7 @@ const Tasks = () => {
                                     due_date: t.due_date ? new Date(t.due_date).toLocaleString() : '',
                                     completed_at: (t as any).completed_at ? new Date((t as any).completed_at).toLocaleString() : '',
                                   }));
+                                const { downloadTasksInvoicePngLandscape } = await import('@/utils/pngInvoice');
                                 downloadTasksInvoicePngLandscape(`weekly_tasks_landscape_${new Date().toISOString().slice(0, 10)}`, rows, {
                                   title: 'Weekly Tasks Invoice',
                                   quality: 0.95,
@@ -3997,7 +4230,25 @@ const Tasks = () => {
                       <Progress value={filteredTasks.length ? (columnTasks.length / filteredTasks.length) * 100 : 0} />
                     </CardHeader>
                     <CardContent className="space-y-3 pr-2 smooth-scroll h-[52vh] md:h-[70vh]">
-                      {columnTasks.length === 0 ? (
+                      {tasksLoading && tasks.length === 0 ? (
+                        <div className="space-y-3 pt-1">
+                          {[0, 1, 2].map((idx) => (
+                            <Card key={idx} className="border-muted/60">
+                              <CardHeader className="pb-2 space-y-2">
+                                <Skeleton className="h-4 w-3/4" />
+                                <Skeleton className="h-3 w-1/2" />
+                              </CardHeader>
+                              <CardContent className="space-y-2 pt-0">
+                                <Skeleton className="h-3 w-full" />
+                                <div className="flex gap-1.5 pt-1">
+                                  <Skeleton className="h-6 w-16 rounded-md" />
+                                  <Skeleton className="h-6 w-16 rounded-md" />
+                                </div>
+                              </CardContent>
+                            </Card>
+                          ))}
+                        </div>
+                      ) : columnTasks.length === 0 ? (
                         <div className="text-sm text-muted-foreground text-center py-6 border border-dashed rounded-xl bg-surface-container/50">
                           No tasks
                         </div>
@@ -4005,7 +4256,9 @@ const Tasks = () => {
                         <Virtuoso
                           style={{ height: '100%' }}
                           data={columnTasks}
-                          itemContent={(index, task) => (
+                          computeItemKey={(_, task) => task.id}
+                          increaseViewportBy={400}
+                          itemContent={(_, task) => (
                             <MemoizedKanbanCard task={task} renderCard={renderKanbanCard} />
                           )}
                         />
@@ -4014,6 +4267,25 @@ const Tasks = () => {
                   </Card>
                 );
               })}
+            </div>
+          ) : tasksLoading && tasks.length === 0 ? (
+            <div className="space-y-3">
+              {[0, 1, 2, 3].map((idx) => (
+                <Card key={idx}>
+                  <CardHeader className="pb-3 space-y-2">
+                    <div className="flex items-center justify-between gap-4">
+                      <Skeleton className="h-5 w-1/3" />
+                      <Skeleton className="h-5 w-20 rounded-full" />
+                    </div>
+                    <Skeleton className="h-3.5 w-2/3" />
+                  </CardHeader>
+                  <CardContent className="pt-0 flex gap-2">
+                    <Skeleton className="h-8 w-20 rounded-md" />
+                    <Skeleton className="h-8 w-20 rounded-md" />
+                    <Skeleton className="h-8 w-24 rounded-md" />
+                  </CardContent>
+                </Card>
+              ))}
             </div>
           ) : filteredTasks.length === 0 ? (
             <Card>
@@ -4119,19 +4391,46 @@ const Tasks = () => {
                         </Button>
                       )}
 
-                      {/* Superior / Admin Approval Buttons - Only show for pending_approval tasks */}
-                      {isTaskAuthority(task) && task.status === 'pending_approval' && (
+                      {/* Superior / Admin Quick Icon Actions: Approve | Reject | View */}
+                      {isTaskAuthority(task) && !['completed', 'cancelled'].includes(task.status) && (
                         <>
-                          <Button size="sm" variant="success" className="text-xs sm:text-sm" onClick={() => handleApproveTask(task.id)}>
-                            <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
-                            Approve
-                          </Button>
-                          <Button size="sm" variant="destructive" className="text-xs sm:text-sm" onClick={() => handleRejectTask(task.id)}>
-                            <X className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
-                            Reject
-                          </Button>
+                          {(task.status === 'pending_approval' || !task.approved_at) && (
+                            <Button
+                              size="sm"
+                              variant="success"
+                              className="text-xs sm:text-sm"
+                              onClick={() => handleApproveTask(task.id)}
+                              title={task.status === 'pending_approval' ? 'Approve Task Completion' : 'Approve & Authorize Task'}
+                            >
+                              <CheckCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1 sm:mr-1.5" />
+                              Approve
+                            </Button>
+                          )}
+                          {(task.status === 'pending_approval' || task.status !== 'rejected') && (
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              className="text-xs sm:text-sm"
+                              onClick={() => handleRejectTask(task.id)}
+                              title="Reject Task"
+                            >
+                              <XCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1 sm:mr-1.5" />
+                              Reject
+                            </Button>
+                          )}
                         </>
                       )}
+
+                      {/* View Button */}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-xs sm:text-sm"
+                        onClick={() => handleOpenTaskDetails(task)}
+                      >
+                        <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1 sm:mr-1.5" />
+                        <span>View</span>
+                      </Button>
 
                       {/* Edit Button - Disabled by default for regular employees unless enabled by Admin/Superior */}
                       {canEdit('tasks') && (
@@ -4190,17 +4489,6 @@ const Tasks = () => {
                           )}
                         </Button>
                       )}
-
-                      {/* Details Button */}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-xs sm:text-sm"
-                        onClick={() => handleOpenTaskDetails(task)}
-                      >
-                        <Eye className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
-                        <span className="hidden sm:inline">Details</span>
-                      </Button>
 
                       <Button
                         size="sm"
@@ -4371,19 +4659,172 @@ const Tasks = () => {
                 )}
               </div>
             </DialogHeader>
-            {selectedTask && (
+            {selectedTask && (() => {
+              const duration = getTaskDurationSummary(selectedTask);
+              const isSuperiorReviewMode = searchParams.get('review') === 'superior';
+              const showSuperiorActions =
+                isTaskAuthority(selectedTask) &&
+                !['completed', 'cancelled'].includes(selectedTask.status);
+
+              return (
               <div className="space-y-4">
-                <div>
-                  <h3 className="font-semibold text-lg">{selectedTask.title}</h3>
-                  <p className="text-muted-foreground mt-1">{selectedTask.description}</p>
-                  {selectedTask.task_identification_code && (
-                    <div className="mt-2">
-                      <Label className="text-muted-foreground">Task ID</Label>
-                      <p className="mt-1 font-mono text-sm bg-muted px-2 py-1 rounded inline-block">
-                        {selectedTask.task_identification_code}
+                {/* Superior Action Bar (Approve | Reject) — highlighted when opened via WhatsApp Deep Link */}
+                {showSuperiorActions && (
+                  <div
+                    className={cn(
+                      'p-3.5 sm:p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3',
+                      isSuperiorReviewMode
+                        ? 'bg-primary-container/35 border-primary/40 shadow-sm'
+                        : 'bg-surface-container/50 border-border',
+                    )}
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                        <ShieldCheck className="w-4 h-4 text-primary" />
+                        <span>Superior Review Actions</span>
+                        {selectedTask.approved_at && selectedTask.status !== 'pending_approval' && (
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px]">
+                            ✓ Authorized
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {selectedTask.status === 'pending_approval'
+                          ? 'Employee submitted this task for final completion approval.'
+                          : 'Review the task timeline & details below, then Approve or Reject.'}
                       </p>
                     </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {(selectedTask.status === 'pending_approval' || !selectedTask.approved_at) && (
+                        <Button
+                          size="sm"
+                          variant="success"
+                          className="gap-1.5 font-semibold"
+                          onClick={() => handleApproveTask(selectedTask.id)}
+                        >
+                          <CheckCircle className="w-4 h-4" />
+                          Approve
+                        </Button>
+                      )}
+                      {(selectedTask.status === 'pending_approval' || selectedTask.status !== 'rejected') && (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          className="gap-1.5 font-semibold"
+                          onClick={() => handleRejectTask(selectedTask.id)}
+                        >
+                          <XCircle className="w-4 h-4" />
+                          Reject
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-lg text-foreground">{selectedTask.title}</h3>
+                    {selectedTask.task_identification_code && (
+                      <Badge variant="secondary" className="font-mono text-xs">
+                        {selectedTask.task_identification_code}
+                      </Badge>
+                    )}
+                  </div>
+                  {selectedTask.description && (
+                    <p className="text-sm text-muted-foreground mt-1.5 whitespace-pre-wrap leading-relaxed">
+                      {selectedTask.description}
+                    </p>
                   )}
+                </div>
+
+                {/* Task Duration & Key Overview Card (Days to Complete, Countdown, Progress & Timeline) */}
+                <div className="rounded-2xl border border-primary/25 bg-gradient-to-br from-primary-container/20 via-card to-card p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                      <Calendar className="w-4 h-4" />
+                      Task Duration &amp; Important Details
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        'text-[11px] font-semibold',
+                        duration.remainingTone === 'danger' && 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30',
+                        duration.remainingTone === 'warning' && 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+                        duration.remainingTone === 'success' && 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+                      )}
+                    >
+                      {duration.remainingLabel}
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="p-3 rounded-xl bg-background/80 border border-border/70">
+                      <div className="text-[10px] font-semibold uppercase text-muted-foreground flex items-center gap-1">
+                        <Calendar className="w-3 h-3 text-primary" />
+                        Days to Complete
+                      </div>
+                      <div className="text-base sm:text-lg font-extrabold text-foreground mt-1">
+                        {duration.totalDurationLabel}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground mt-0.5">
+                        Elapsed: {duration.elapsedDays} day{duration.elapsedDays !== 1 ? 's' : ''}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-background/80 border border-border/70">
+                      <div className="text-[10px] font-semibold uppercase text-muted-foreground flex items-center gap-1">
+                        <Timer className="w-3 h-3 text-amber-600" />
+                        Time Logged
+                      </div>
+                      <div className="text-base sm:text-lg font-extrabold text-foreground mt-1">
+                        {duration.spentHours}h
+                      </div>
+                      <div className="text-[10px] text-muted-foreground mt-0.5">
+                        {duration.estimatedHours ? `Est: ${duration.estimatedHours}h` : 'No hour cap'}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-background/80 border border-border/70">
+                      <div className="text-[10px] font-semibold uppercase text-muted-foreground flex items-center gap-1">
+                        <Target className="w-3 h-3 text-emerald-600" />
+                        Completion %
+                      </div>
+                      <div className="text-base sm:text-lg font-extrabold text-foreground mt-1">
+                        {duration.completionPct}%
+                      </div>
+                      <Progress value={duration.completionPct} className="h-1.5 mt-1" />
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-background/80 border border-border/70">
+                      <div className="text-[10px] font-semibold uppercase text-muted-foreground flex items-center gap-1">
+                        <Award className="w-3 h-3 text-indigo-600" />
+                        Priority / Job
+                      </div>
+                      <div className="mt-1">
+                        <Badge variant={getPriorityVariant(selectedTask.priority)} className="capitalize text-xs">
+                          {selectedTask.priority}
+                        </Badge>
+                      </div>
+                      <div className="text-[10px] text-muted-foreground mt-1 truncate">
+                        {selectedTask.jobs ? `${selectedTask.jobs.job_number} - ${selectedTask.jobs.customer_name}` : 'General Task'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs border-t border-border/60">
+                    <div className="flex items-center justify-between sm:justify-start sm:gap-2">
+                      <span className="text-muted-foreground">Start / Created:</span>
+                      <span className="font-semibold text-foreground">
+                        {new Date(selectedTask.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between sm:justify-start sm:gap-2">
+                      <span className="text-muted-foreground">Target Due Date:</span>
+                      <span className="font-semibold text-foreground">
+                        {selectedTask.due_date ? formatDateForDisplay(selectedTask.due_date) : 'Not set'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Task Timer */}
@@ -4780,7 +5221,8 @@ const Tasks = () => {
 
                 {renderCommentBox(selectedTask, 'dialog')}
               </div>
-            )}
+              );
+            })()}
           </DialogContent>
         </Dialog>
 

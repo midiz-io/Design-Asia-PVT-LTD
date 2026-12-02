@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useMemo, useCallback, u
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { useNavigate } from 'react-router-dom';
+import { clearCachedTasks } from '@/hooks/useTasks';
 
 interface UserRole {
   role: 'admin' | 'manager' | 'supervisor' | 'employee';
@@ -141,7 +142,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setUser(currentUser);
 
       if (currentUser) {
-        await checkUserRole(currentUser.id, currentUser.email, Boolean(userRoleRef.current));
+        if (userRoleRef.current) {
+          // Role is already cached locally — unblock rendering immediately and refresh role silently
+          void checkUserRole(currentUser.id, currentUser.email, true);
+        } else {
+          await checkUserRole(currentUser.id, currentUser.email, false);
+        }
       }
       setLoading(false);
     });
@@ -160,6 +166,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setUserRole(null);
           setUserRoles([]);
           localStorage.removeItem('taskvision_user_role');
+          clearCachedTasks();
           return;
         }
 
@@ -252,6 +259,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setUserRole(null);
     setUserRoles([]);
     localStorage.removeItem('taskvision_user_role');
+    clearCachedTasks();
     navigate('/auth', { replace: true });
 
     supabase.auth.signOut().catch(console.error);

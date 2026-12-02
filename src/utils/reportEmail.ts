@@ -13,6 +13,7 @@ export interface ReportEmailSummaryPayload {
 
 export interface SendReportEmailRequest {
   to: string;
+  cc?: string;
   subject: string;
   reportTitle: string;
   dateRangeLabel: string;
@@ -30,6 +31,7 @@ export interface SendReportEmailResponse {
   provider?: string;
   messageId?: string;
   recipients?: string[];
+  cc?: string[];
   from?: string;
   fileName?: string;
   error?: string;
@@ -65,9 +67,12 @@ export const sendReportEmail = async (
   // Log email dispatch attempt to Supabase audit table (best-effort)
   if (session?.user?.id) {
     try {
+      const loggedRecipients = request.cc?.trim()
+        ? `${request.to} | CC: ${request.cc.trim()}`
+        : request.to;
       await supabase.from('report_email_logs').insert({
         sent_by: session.user.id,
-        recipient_email: request.to,
+        recipient_email: loggedRecipients,
         subject: request.subject,
         report_type: request.reportType || 'calendar_report',
         date_range_label: request.dateRangeLabel,

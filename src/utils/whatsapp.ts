@@ -27,7 +27,11 @@ export const buildAppUrl = (path: string = '/'): string => {
  * Build a direct deep link to a specific task on the production portal,
  * tallied with the Task ID (and optional Task Identification Code).
  */
-export const buildTaskLink = (taskId?: string | null, taskCode?: string | null): string => {
+export const buildTaskLink = (
+  taskId?: string | null,
+  taskCode?: string | null,
+  extraParams?: Record<string, string>,
+): string => {
   if (!taskId && !taskCode) {
     return buildAppUrl('/tasks');
   }
@@ -38,7 +42,23 @@ export const buildTaskLink = (taskId?: string | null, taskCode?: string | null):
   if (taskCode && taskCode !== taskId) {
     params.set('taskCode', taskCode);
   }
+  if (extraParams) {
+    Object.entries(extraParams).forEach(([k, v]) => {
+      if (v) params.set(k, v);
+    });
+  }
   return buildAppUrl(`/tasks?${params.toString()}`);
+};
+
+/**
+ * Build a direct Superior review deep link that opens the task modal immediately
+ * with Approve / Reject / View duration details.
+ */
+export const buildSuperiorTaskReviewLink = (
+  taskId?: string | null,
+  taskCode?: string | null,
+): string => {
+  return buildTaskLink(taskId, taskCode, { review: 'superior' });
 };
 
 export type WhatsAppMessageType = 'text' | 'image' | 'video' | 'audio' | 'pdf';
@@ -747,5 +767,113 @@ export const sendTaskClarificationRequestNotification = async ({
     type: type === 'image' && mediaUrl ? 'image' : 'text',
     message: caption,
     mediaUrl: type === 'image' && mediaUrl ? mediaUrl : undefined,
+  });
+};
+
+export interface SuperiorTaskCreatedNotificationParams {
+  superiorName?: string;
+  superiorPhone: string;
+  employeeNames: string[];
+  createdByName: string;
+  taskId: string;
+  taskCode?: string | null;
+  taskTitle: string;
+  taskDescription?: string | null;
+  priority?: string;
+  createdAt?: string;
+  dueDate?: string | null;
+  estimatedHours?: number | null;
+  taskLink?: string;
+}
+
+/**
+ * Send WhatsApp notification to an employee's assigned Superior immediately after a task is created.
+ * Includes a direct deep link that navigates straight into the Task Superior Review view (Approve | Reject | View).
+ */
+export const sendSuperiorTaskCreatedNotification = async ({
+  superiorName,
+  superiorPhone,
+  employeeNames,
+  createdByName,
+  taskId,
+  taskCode,
+  taskTitle,
+  taskDescription,
+  priority,
+  createdAt,
+  dueDate,
+  estimatedHours,
+  taskLink,
+}: SuperiorTaskCreatedNotificationParams): Promise<boolean> => {
+  const formattedPhone = formatPhoneNumber(superiorPhone);
+  const displayTaskId = taskCode || taskId.slice(0, 8).toUpperCase();
+  const deepLink = taskLink || buildSuperiorTaskReviewLink(taskId, taskCode);
+
+  const createdDateObj = createdAt ? new Date(createdAt) : new Date();
+  const dueDateObj = dueDate ? new Date(dueDate) : null;
+
+  let durationLabel = 'Not specified';
+  if (dueDateObj && !Number.isNaN(dueDateObj.getTime())) {
+    const diffMs = dueDateObj.getTime() - createdDateObj.getTime();
+    const diffDays = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+    if (diffDays === 0) {
+      durationLabel = 'Same day (< 1 day)';
+    } else if (diffDays === 1) {
+      durationLabel = '1 Day';
+    } else {
+      durationLabel = `${diffDays} Days`;
+    }
+  } else if (estimatedHours && estimatedHours > 0) {
+    const estDays = Math.ceil(estimatedHours / 8);
+    durationLabel = `~${estDays} Day${estDays > 1 ? 's' : ''} (${estimatedHours}h est.)`;
+  }
+
+  const formattedDue =
+    dueDateObj && !Number.isNaN(dueDateObj.getTime())
+      ? dueDateObj.toLocaleString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })
+      : 'Not set';
+
+  const employeeListText =
+    employeeNames.length > 0 ? employeeNames.join(', ') : createdByName;
+
+  let caption = `*🔔 New Task Created — Superior Review Required*\n\n`;
+  caption += `Hello${superiorName ? ` *${superiorName}*` : ''},\n\n`;
+  caption += `A new task has been created for your team member(s) and requires your Superior oversight:\n\n`;
+  caption += `━━━━━━━━━━━━━━━━━━━━\n`;
+  caption += `*📝 Task Summary*\n`;
+  caption += `━━━━━━━━━━━━━━━━━━━━\n`;
+  caption += `*Task ID:* ${displayTaskId}\n`;
+  caption += `*Title:* ${taskTitle}\n`;
+  caption += `*Employee(s):* ${employeeListText}\n`;
+  caption += `*Created By:* ${createdByName}\n`;
+  if (priority) {
+    caption += `*Priority:* ${getPriorityEmoji(priority)} ${priority.toUpperCase()}\n`;
+  }
+  caption += `*Duration:* ⏱️ ${durationLabel}\n`;
+  caption += `*Due Date:* 📅 ${formattedDue}\n`;
+  if (taskDescription && taskDescription.trim()) {
+    const trimmed =
+      taskDescription.trim().length > 200
+        ? `${taskDescription.trim().slice(0, 197)}...`
+        : taskDescription.trim();
+    caption += `*Details:* ${trimmed}\n`;
+  }
+  caption += `━━━━━━━━━━━━━━━━━━━━\n\n`;
+  caption += `*⚡ Available Superior Actions:*\n`;
+  caption += `✅ Approve  |  ❌ Reject  |  👁️ View Full Details\n\n`;
+  caption += `🔗 *Open Task Directly (Deep Link):*\n${deepLink}\n\n`;
+  caption += `_Design Asia Group — TaskVision Superior Authorization System_`;
+
+  return sendWhatsAppMessage({
+    number: formattedPhone,
+    type: 'text',
+    message: caption,
   });
 };
