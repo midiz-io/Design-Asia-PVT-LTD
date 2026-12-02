@@ -35,6 +35,7 @@ import { DashboardSkeleton } from '@/components/skeletons/DashboardSkeleton';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { TaskTimer } from '@/components/TaskTimer';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { SuperiorApprovalsPanel } from '@/components/SuperiorApprovalsPanel';
 
 interface DashboardStats {
   totalTasks: number;
@@ -1176,6 +1177,12 @@ const Dashboard = () => {
             )}
           </CardContent>
         </Card>
+
+        {/* Superior Authorization & Task Governance Panel */}
+        <SuperiorApprovalsPanel
+          title="Task Approvals, Extensions & Employee Edit Governance"
+          description="Monitor pending Superior approvals, review deadline extensions, and toggle employee task edit access across teams."
+        />
 
         {/* Quick Actions */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">

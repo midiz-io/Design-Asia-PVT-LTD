@@ -138,15 +138,49 @@ const EmployeeDashboard = () => {
 
   const handleUpdateStatus = async (taskId: string, newStatus: string) => {
     try {
+      // Superior Authorization Policy: Employee completions route through pending_approval
+      const effectiveStatus = newStatus === 'completed' ? 'pending_approval' : newStatus;
       const { error } = await supabase
         .from('tasks')
-        .update({ status: newStatus as any })
+        .update({
+          status: effectiveStatus as any,
+          ...(effectiveStatus === 'pending_approval' ? { completed_at: new Date().toISOString() } : {}),
+        })
         .eq('id', taskId);
 
       if (error) throw error;
+
+      if (newStatus === 'completed' && user?.id) {
+        try {
+          const { data: supLinks } = await supabase
+            .from('supervisor_employees')
+            .select('supervisor_id')
+            .eq('employee_id', user.id);
+
+          if (supLinks && supLinks.length > 0) {
+            const employeeName = user.user_metadata?.full_name || user.email || 'Employee';
+            await supabase.from('notifications').insert(
+              supLinks.map((link) => ({
+                user_id: link.supervisor_id,
+                type: 'warning',
+                title: 'Task Pending Superior Approval',
+                message: `${employeeName} submitted a task for your approval.`,
+                action_url: `/tasks?taskId=${taskId}`,
+                action_label: 'Review & Approve',
+              })),
+            );
+          }
+        } catch {
+          // Best-effort notification
+        }
+      }
+
       toast({
-        title: "Status Updated",
-        description: `Task marked as ${newStatus.replace('_', ' ')}`,
+        title: newStatus === 'completed' ? 'Submitted for Superior Approval' : 'Status Updated',
+        description:
+          newStatus === 'completed'
+            ? 'Your task has been submitted to your assigned Superior for approval.'
+            : `Task marked as ${effectiveStatus.replace('_', ' ')}`,
       });
     } catch (error) {
       console.error('Error updating task status:', error);
@@ -407,6 +441,7 @@ const EmployeeDashboard = () => {
                           spentSeconds={task.spent_seconds}
                           canEdit={true}
                           compact={true}
+                          completionLabel="Submit Approval"
                           onStatusChange={(newStatus) => handleUpdateStatus(task.id, newStatus)}
                         />
                         <Button 
@@ -552,6 +587,7 @@ const EmployeeDashboard = () => {
                           spentSeconds={task.spent_seconds}
                           canEdit={true}
                           compact={true}
+                          completionLabel="Submit Approval"
                           onStatusChange={(newStatus) => handleUpdateStatus(task.id, newStatus)}
                         />
                         <Button 
@@ -692,6 +728,7 @@ const EmployeeDashboard = () => {
                           spentSeconds={task.spent_seconds}
                           canEdit={true}
                           compact={true}
+                          completionLabel="Submit Approval"
                           onStatusChange={(newStatus) => handleUpdateStatus(task.id, newStatus)}
                         />
                         <Button 

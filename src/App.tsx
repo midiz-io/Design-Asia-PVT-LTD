@@ -15,6 +15,7 @@ import { pwaManager } from "./utils/pwa";
 import { useEffect, Suspense, lazy } from "react";
 import RootRedirect from "./pages/Root";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { isSupabaseConfigured } from "@/integrations/supabase/client";
 
 // Route-based code splitting
 const Auth = lazy(() => import("./pages/Auth"));
@@ -56,8 +57,44 @@ const PageFallback = () => (
   </div>
 );
 
+const MissingEnvScreen = () => (
+  <div className="min-h-screen flex items-center justify-center bg-background p-6">
+    <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-lg space-y-5">
+      <div className="flex items-center gap-3">
+        <img
+          src="/icons/design-asia-emblem.png"
+          alt="Design Asia Group"
+          className="h-10 w-auto object-contain"
+        />
+        <div>
+          <h1 className="text-xl font-bold text-foreground">Environment Configuration Required</h1>
+          <p className="text-xs text-muted-foreground">Design Asia Group — TaskVision Workspace</p>
+        </div>
+      </div>
+
+      <p className="text-sm text-muted-foreground leading-relaxed">
+        The app could not connect to Supabase because <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">.env</code> is missing{' '}
+        <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">VITE_SUPABASE_URL</code> or{' '}
+        <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">VITE_SUPABASE_PUBLISHABLE_KEY</code>.
+      </p>
+
+      <div className="rounded-xl bg-muted/70 border border-border p-4 font-mono text-xs text-foreground space-y-1 overflow-x-auto">
+        <div className="text-muted-foreground"># Create .env in the project root:</div>
+        <div>VITE_SUPABASE_PROJECT_ID="oywlestrprggkaxenxsq"</div>
+        <div>VITE_SUPABASE_URL="https://oywlestrprggkaxenxsq.supabase.co"</div>
+        <div>VITE_SUPABASE_PUBLISHABLE_KEY="your-supabase-anon-key"</div>
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        After saving the <code className="font-mono">.env</code> file, restart <code className="font-mono">npm run dev</code> and refresh this page.
+      </p>
+    </div>
+  </div>
+);
+
 const App = () => {
   useEffect(() => {
+    if (!isSupabaseConfigured) return;
     // Initialize PWA manager and push notifications (delayed for performance)
     const timer = setTimeout(async () => {
       await pwaManager.init();
@@ -65,6 +102,14 @@ const App = () => {
 
     return () => clearTimeout(timer);
   }, []);
+
+  if (!isSupabaseConfigured) {
+    return (
+      <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="dag-theme">
+        <MissingEnvScreen />
+      </ThemeProvider>
+    );
+  }
 
   return (
     <ErrorBoundary>

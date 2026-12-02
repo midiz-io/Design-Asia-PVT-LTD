@@ -14,6 +14,7 @@ interface TaskTimerProps {
   onStatusChange?: (status: string) => void;
   compact?: boolean;
   allowManualCompletion?: boolean;
+  completionLabel?: string;
 }
 
 const TaskTimerComponent: React.FC<TaskTimerProps> = ({
@@ -25,6 +26,7 @@ const TaskTimerComponent: React.FC<TaskTimerProps> = ({
   onStatusChange,
   compact = false,
   allowManualCompletion = true,
+  completionLabel,
 }) => {
   const {
     getTimerState,
@@ -148,7 +150,7 @@ const TaskTimerComponent: React.FC<TaskTimerProps> = ({
               </Button>
             )}
 
-            {allowManualCompletion && status !== 'completed' && (
+            {allowManualCompletion && status !== 'completed' && status !== 'pending_approval' && (
               <Button
                 onClick={handleComplete}
                 size="sm"
@@ -156,7 +158,7 @@ const TaskTimerComponent: React.FC<TaskTimerProps> = ({
                 className="h-7 px-2 text-xs"
               >
                 <CheckCircle className="h-3 w-3 mr-1" />
-                Complete
+                {completionLabel || 'Complete'}
               </Button>
             )}
           </div>
@@ -229,10 +231,10 @@ const TaskTimerComponent: React.FC<TaskTimerProps> = ({
                 </Button>
               )}
 
-              {allowManualCompletion && status !== 'completed' && (
+              {allowManualCompletion && status !== 'completed' && status !== 'pending_approval' && (
                 <Button onClick={handleComplete} size="sm" variant="success" className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4" />
-                  Mark Complete
+                  {completionLabel || 'Mark Complete'}
                 </Button>
               )}
             </div>

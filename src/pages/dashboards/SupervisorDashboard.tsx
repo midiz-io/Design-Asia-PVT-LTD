@@ -32,6 +32,7 @@ import { TaskTimer } from '@/components/TaskTimer';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { AlertCircle } from 'lucide-react';
 import { TaskExtensionRequestDialog } from '@/components/TaskExtensionRequestDialog';
+import { SuperiorApprovalsPanel } from '@/components/SuperiorApprovalsPanel';
 
 interface SupervisorStats {
   fieldTeam: number;
@@ -250,6 +251,9 @@ const SupervisorDashboard = () => {
             </CardContent>
           </Card>
         </div>
+
+        {/* Superior Authorization & Monitoring Center */}
+        <SuperiorApprovalsPanel />
 
         {/* Stats Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">

@@ -5,7 +5,20 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Users, Shield, UserPlus, Edit, Trash2, Mail, Phone, Building, KeyRound } from 'lucide-react';
+import {
+  Users,
+  Shield,
+  ShieldCheck,
+  UserPlus,
+  Edit,
+  Trash2,
+  Mail,
+  Phone,
+  Building,
+  KeyRound,
+  AlertTriangle,
+  UserCheck,
+} from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -16,9 +29,12 @@ import Alert from '@/utils/alert';
 import { useUserManagement, UserProfile } from '@/hooks/useUserManagement';
 import { UserManagementSkeleton } from '@/components/skeletons/UserManagementSkeleton';
 
+const NONE_SUPERVISOR_VALUE = '__none__';
+
 const UserManagement = () => {
   const {
     users,
+    eligibleSuperiors,
     roleStats,
     userAccountStatus,
     isLoading,
@@ -31,7 +47,7 @@ const UserManagement = () => {
   } = useUserManagement();
 
   const { user, isAdmin, loading: authLoading } = useAuth();
-  const { canEdit, hasAccess, checkAccessAndNavigate, loading: permissionsLoading } = usePermissions();
+  const { canEdit, hasAccess, loading: permissionsLoading } = usePermissions();
   const navigate = useNavigate();
 
   const [editOpen, setEditOpen] = useState(false);
@@ -53,6 +69,7 @@ const UserManagement = () => {
     phone: '',
     department: '',
     role: 'employee',
+    supervisor_id: '',
   });
 
   const [newUserFormData, setNewUserFormData] = useState({
@@ -62,6 +79,7 @@ const UserManagement = () => {
     phone: '',
     department: '',
     role: 'employee',
+    supervisor_id: '',
   });
 
   const handleChangePasswordClick = (userProfile: UserProfile) => {
@@ -87,6 +105,7 @@ const UserManagement = () => {
       phone: userProfile.phone || '',
       department: userProfile.department || '',
       role: userProfile.user_roles?.[0]?.role || 'employee',
+      supervisor_id: userProfile.supervisor_id || '',
     });
     setEditOpen(true);
   };
@@ -94,10 +113,23 @@ const UserManagement = () => {
   const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUser) return;
+
+    if (formData.role === 'employee' && !formData.supervisor_id) {
+      Alert.error(
+        'Superior Required',
+        'Every Employee role requires an assigned Superior/Supervisor for task approvals and monitoring.',
+      );
+      return;
+    }
+
     await updateUser.mutateAsync({
       userId: selectedUser.id,
-      formData,
+      formData: {
+        ...formData,
+        supervisor_id: formData.role === 'admin' ? null : formData.supervisor_id || null,
+      },
       currentRole: selectedUser.user_roles?.[0]?.role || 'employee',
+      currentSupervisorId: selectedUser.supervisor_id || null,
     });
     setEditOpen(false);
   };
@@ -135,8 +167,27 @@ const UserManagement = () => {
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    await addUser.mutateAsync(newUserFormData);
-    setNewUserFormData({ full_name: '', email: '', password: '', phone: '', department: '', role: 'employee' });
+    if (newUserFormData.role === 'employee' && !newUserFormData.supervisor_id) {
+      Alert.error(
+        'Superior Required',
+        'Every Employee role requires an assigned Superior/Supervisor before the account can be created.',
+      );
+      return;
+    }
+
+    await addUser.mutateAsync({
+      ...newUserFormData,
+      supervisor_id: newUserFormData.role === 'admin' ? null : newUserFormData.supervisor_id || null,
+    });
+    setNewUserFormData({
+      full_name: '',
+      email: '',
+      password: '',
+      phone: '',
+      department: '',
+      role: 'employee',
+      supervisor_id: '',
+    });
     setAddUserOpen(false);
   };
 
@@ -151,9 +202,20 @@ const UserManagement = () => {
 
   const getUserRole = (u: UserProfile) => u.user_roles?.[0]?.role || 'employee';
 
-  const filteredUsers = useMemo(() =>
-    users.filter(u => roleFilter === 'all' || getUserRole(u) === roleFilter),
-    [users, roleFilter]
+  const unassignedEmployees = useMemo(
+    () => users.filter((u) => getUserRole(u) === 'employee' && !u.supervisor_id),
+    [users],
+  );
+
+  const filteredUsers = useMemo(
+    () =>
+      users.filter((u) => {
+        if (roleFilter === 'unassigned') {
+          return getUserRole(u) === 'employee' && !u.supervisor_id;
+        }
+        return roleFilter === 'all' || getUserRole(u) === roleFilter;
+      }),
+    [users, roleFilter],
   );
 
   const totalUsers = users.length;
@@ -162,10 +224,11 @@ const UserManagement = () => {
     return <UserManagementSkeleton />;
   }
 
-  // Check for access permission - redirect if no access
   if (!hasAccess('users')) {
     return null;
   }
+
+  const editSuperiorOptions = eligibleSuperiors.filter((s) => s.id !== selectedUser?.id);
 
   return (
     <Layout>
@@ -173,7 +236,9 @@ const UserManagement = () => {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div className="space-y-1 sm:space-y-2">
             <h1 className="text-2xl sm:text-3xl font-bold">User Management</h1>
-            <p className="text-sm sm:text-base text-muted-foreground">Manage users, roles, and permissions</p>
+            <p className="text-sm sm:text-base text-muted-foreground">
+              Manage users, roles, and mandatory Superior authorization hierarchy
+            </p>
           </div>
           <div className="flex gap-2">
             <Dialog open={addUserOpen} onOpenChange={setAddUserOpen}>
@@ -183,11 +248,11 @@ const UserManagement = () => {
                   Add User
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-w-md w-[95vw] sm:w-full">
+              <DialogContent className="max-w-md w-[95vw] sm:w-full max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Add New User</DialogTitle>
                   <DialogDescription>
-                    Create a new user account with role assignment
+                    Create a new user account with role and Superior assignment
                   </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleAddUser} className="space-y-4">
@@ -241,7 +306,13 @@ const UserManagement = () => {
                     <Label htmlFor="role">Role *</Label>
                     <Select
                       value={newUserFormData.role}
-                      onValueChange={(value) => setNewUserFormData({ ...newUserFormData, role: value })}
+                      onValueChange={(value) =>
+                        setNewUserFormData({
+                          ...newUserFormData,
+                          role: value,
+                          supervisor_id: value === 'admin' ? '' : newUserFormData.supervisor_id,
+                        })
+                      }
                     >
                       <SelectTrigger>
                         <SelectValue placeholder="Select a role" />
@@ -254,7 +325,63 @@ const UserManagement = () => {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="flex justify-end gap-2 pt-4">
+
+                  {/* Assigned Superior / Supervisor Selector */}
+                  {newUserFormData.role !== 'admin' && (
+                    <div className="space-y-2 p-3.5 rounded-xl border border-primary/25 bg-primary-container/20">
+                      <Label htmlFor="new-user-supervisor" className="flex items-center gap-1.5 font-semibold">
+                        <ShieldCheck className="w-4 h-4 text-primary" />
+                        Assign Superior / Supervisor {newUserFormData.role === 'employee' ? '*' : '(Optional)'}
+                      </Label>
+                      <Select
+                        value={newUserFormData.supervisor_id || (newUserFormData.role === 'employee' ? '' : NONE_SUPERVISOR_VALUE)}
+                        onValueChange={(value) =>
+                          setNewUserFormData({
+                            ...newUserFormData,
+                            supervisor_id: value === NONE_SUPERVISOR_VALUE ? '' : value,
+                          })
+                        }
+                      >
+                        <SelectTrigger id="new-user-supervisor" className="bg-background">
+                          <SelectValue
+                            placeholder={
+                              newUserFormData.role === 'employee'
+                                ? 'Select assigned Superior (Required)...'
+                                : 'Select reporting Superior (Optional)...'
+                            }
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {newUserFormData.role !== 'employee' && (
+                            <SelectItem value={NONE_SUPERVISOR_VALUE}>No direct superior assigned</SelectItem>
+                          )}
+                          {eligibleSuperiors.length === 0 ? (
+                            <SelectItem value="__empty__" disabled>
+                              No Supervisors, Managers, or Admins found
+                            </SelectItem>
+                          ) : (
+                            eligibleSuperiors.map((sup) => (
+                              <SelectItem key={sup.id} value={sup.id}>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-medium">{sup.full_name}</span>
+                                  <span className="text-[11px] uppercase px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                    {sup.role}
+                                  </span>
+                                </div>
+                              </SelectItem>
+                            ))
+                          )}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed">
+                        {newUserFormData.role === 'employee'
+                          ? 'Superior Authorization Policy: Every Employee must have an assigned Superior. All task approvals, edit permissions, and task monitoring route through this Superior.'
+                          : 'Optional reporting hierarchy for escalation and monitoring.'}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-2">
                     <Button
                       type="button"
                       variant="outline"
@@ -262,7 +389,15 @@ const UserManagement = () => {
                     >
                       Cancel
                     </Button>
-                    <Button type="submit">Create User</Button>
+                    <Button
+                      type="submit"
+                      disabled={
+                        addUser.isPending ||
+                        (newUserFormData.role === 'employee' && !newUserFormData.supervisor_id)
+                      }
+                    >
+                      {addUser.isPending ? 'Creating...' : 'Create User'}
+                    </Button>
                   </div>
                 </form>
               </DialogContent>
@@ -270,8 +405,35 @@ const UserManagement = () => {
           </div>
         </div>
 
+        {/* Policy Compliance Warning Banner for legacy unassigned employees */}
+        {unassignedEmployees.length > 0 && (
+          <Card className="border-amber-400/50 bg-amber-50/70 dark:bg-amber-950/20">
+            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-bold text-amber-900 dark:text-amber-300">
+                    Superior Authorization Required ({unassignedEmployees.length} employee{unassignedEmployees.length !== 1 ? 's' : ''})
+                  </p>
+                  <p className="text-xs text-amber-800/90 dark:text-amber-200/80 mt-0.5">
+                    Every Employee role requires an assigned Superior for task approvals, edit controls, and monitoring. Assign a Supervisor to these accounts below.
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-amber-500/50 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
+                onClick={() => setRoleFilter(roleFilter === 'unassigned' ? 'all' : 'unassigned')}
+              >
+                {roleFilter === 'unassigned' ? 'Show All Users' : 'View Unassigned Employees'}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Stats Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4 sm:gap-6">
           <Card className="border-l-4 border-l-primary">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-muted-foreground">Total Users</CardTitle>
@@ -327,11 +489,11 @@ const UserManagement = () => {
         {/* Filters */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Filter by Role</CardTitle>
+            <CardTitle className="text-base">Filter Users</CardTitle>
           </CardHeader>
           <CardContent>
             <Select value={roleFilter} onValueChange={setRoleFilter}>
-              <SelectTrigger className="w-full sm:w-64">
+              <SelectTrigger className="w-full sm:w-72">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -340,6 +502,9 @@ const UserManagement = () => {
                 <SelectItem value="manager">Manager</SelectItem>
                 <SelectItem value="supervisor">Supervisor</SelectItem>
                 <SelectItem value="employee">Employee</SelectItem>
+                <SelectItem value="unassigned">
+                  Employees Missing Superior ({unassignedEmployees.length})
+                </SelectItem>
               </SelectContent>
             </Select>
           </CardContent>
@@ -370,13 +535,18 @@ const UserManagement = () => {
                         </Avatar>
                         <div>
                           <CardTitle className="text-lg">{userProfile.full_name}</CardTitle>
-                          <div className="flex items-center gap-2 mt-1">
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             <Badge variant={getRoleBadgeVariant(role)}>
                               {role}
                             </Badge>
                             {userAccountStatus[userProfile.id]?.isDisabled && (
                               <Badge variant="destructive" className="text-xs">
                                 Banned
+                              </Badge>
+                            )}
+                            {role === 'employee' && !userProfile.supervisor_id && (
+                              <Badge variant="outline" className="text-[10px] border-amber-400 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                                Superior Required
                               </Badge>
                             )}
                           </div>
@@ -387,27 +557,52 @@ const UserManagement = () => {
                   <CardContent className="space-y-3">
                     <div className="space-y-2">
                       <div className="flex items-center gap-2 text-sm">
-                        <Mail className="w-4 h-4 text-muted-foreground" />
+                        <Mail className="w-4 h-4 text-muted-foreground shrink-0" />
                         <span className="text-muted-foreground truncate">{userProfile.email}</span>
                       </div>
                       {userProfile.phone && (
                         <div className="flex items-center gap-2 text-sm">
-                          <Phone className="w-4 h-4 text-muted-foreground" />
+                          <Phone className="w-4 h-4 text-muted-foreground shrink-0" />
                           <span className="text-muted-foreground">{userProfile.phone}</span>
                         </div>
                       )}
                       {userProfile.department && (
                         <div className="flex items-center gap-2 text-sm">
-                          <Building className="w-4 h-4 text-muted-foreground" />
+                          <Building className="w-4 h-4 text-muted-foreground shrink-0" />
                           <span className="text-muted-foreground">{userProfile.department}</span>
                         </div>
                       )}
+
+                      {/* Assigned Superior Badge */}
+                      {role !== 'admin' && (
+                        <div className="flex items-center gap-2 text-xs pt-1">
+                          <UserCheck className="w-4 h-4 text-primary shrink-0" />
+                          {userProfile.supervisor ? (
+                            <span className="text-foreground font-medium truncate">
+                              Superior:{' '}
+                              <span className="text-primary font-semibold">
+                                {userProfile.supervisor.full_name}
+                              </span>{' '}
+                              <span className="text-muted-foreground capitalize">
+                                ({userProfile.supervisor.role})
+                              </span>
+                            </span>
+                          ) : role === 'employee' ? (
+                            <span className="text-amber-700 dark:text-amber-300 font-medium">
+                              No Superior assigned yet
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">Reports to Admin / Top Management</span>
+                          )}
+                        </div>
+                      )}
+
                       <div className="text-xs text-muted-foreground">
                         Joined: {new Date(userProfile.created_at).toLocaleDateString()}
                       </div>
                     </div>
 
-                    <div className="flex gap-2 pt-2 border-t">
+                    <div className="flex flex-wrap gap-2 pt-2 border-t">
                       {canEdit('users') && (
                         <Button
                           size="sm"
@@ -421,7 +616,6 @@ const UserManagement = () => {
                       )}
                       {canEdit('users') && userProfile.id !== user?.id && (
                         <>
-                          {/* Ban/Unban Button (Admin Only) */}
                           {isAdmin && (
                             userAccountStatus[userProfile.id]?.isDisabled ? (
                               <Button
@@ -446,7 +640,6 @@ const UserManagement = () => {
                             )
                           )}
 
-                          {/* Change Password Button (Admin Only) */}
                           {isAdmin && (
                             <Button
                               size="sm"
@@ -459,7 +652,6 @@ const UserManagement = () => {
                             </Button>
                           )}
 
-                          {/* Delete Button */}
                           <Button
                             size="sm"
                             variant="ghost"
@@ -489,41 +681,50 @@ const UserManagement = () => {
 
         {/* Edit User Dialog */}
         <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogContent>
+          <DialogContent className="max-w-md w-[95vw] sm:w-full max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Edit User</DialogTitle>
-              <DialogDescription>Update user information and role</DialogDescription>
+              <DialogDescription>Update user information, role, and assigned Superior</DialogDescription>
             </DialogHeader>
             <form onSubmit={handleUpdateUser} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="full_name">Full Name *</Label>
+                <Label htmlFor="edit_full_name">Full Name *</Label>
                 <Input
-                  id="full_name"
+                  id="edit_full_name"
                   value={formData.full_name}
                   onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
                   required
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="phone">Phone</Label>
+                <Label htmlFor="edit_phone">Phone</Label>
                 <Input
-                  id="phone"
+                  id="edit_phone"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="department">Department</Label>
+                <Label htmlFor="edit_department">Department</Label>
                 <Input
-                  id="department"
+                  id="edit_department"
                   value={formData.department}
                   onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="role">Role *</Label>
-                <Select value={formData.role} onValueChange={(value) => setFormData({ ...formData, role: value })}>
-                  <SelectTrigger>
+                <Label htmlFor="edit_role">Role *</Label>
+                <Select
+                  value={formData.role}
+                  onValueChange={(value) =>
+                    setFormData({
+                      ...formData,
+                      role: value,
+                      supervisor_id: value === 'admin' ? '' : formData.supervisor_id,
+                    })
+                  }
+                >
+                  <SelectTrigger id="edit_role">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -534,8 +735,64 @@ const UserManagement = () => {
                   </SelectContent>
                 </Select>
               </div>
-              <Button type="submit" className="w-full">
-                Update User
+
+              {formData.role !== 'admin' && (
+                <div className="space-y-2 p-3.5 rounded-xl border border-primary/25 bg-primary-container/20">
+                  <Label htmlFor="edit_supervisor" className="flex items-center gap-1.5 font-semibold">
+                    <ShieldCheck className="w-4 h-4 text-primary" />
+                    Assigned Superior / Supervisor {formData.role === 'employee' ? '*' : '(Optional)'}
+                  </Label>
+                  <Select
+                    value={formData.supervisor_id || (formData.role === 'employee' ? '' : NONE_SUPERVISOR_VALUE)}
+                    onValueChange={(value) =>
+                      setFormData({
+                        ...formData,
+                        supervisor_id: value === NONE_SUPERVISOR_VALUE ? '' : value,
+                      })
+                    }
+                  >
+                    <SelectTrigger id="edit_supervisor" className="bg-background">
+                      <SelectValue
+                        placeholder={
+                          formData.role === 'employee'
+                            ? 'Select assigned Superior (Required)...'
+                            : 'Select reporting Superior (Optional)...'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {formData.role !== 'employee' && (
+                        <SelectItem value={NONE_SUPERVISOR_VALUE}>No direct superior assigned</SelectItem>
+                      )}
+                      {editSuperiorOptions.map((sup) => (
+                        <SelectItem key={sup.id} value={sup.id}>
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium">{sup.full_name}</span>
+                            <span className="text-[11px] uppercase px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                              {sup.role}
+                            </span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    {formData.role === 'employee'
+                      ? 'Required policy: All task approvals, edit toggles, and monitoring are authorized by this Superior.'
+                      : 'Optional reporting Superior.'}
+                  </p>
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={
+                  updateUser.isPending ||
+                  (formData.role === 'employee' && !formData.supervisor_id)
+                }
+              >
+                {updateUser.isPending ? 'Updating...' : 'Update User'}
               </Button>
             </form>
           </DialogContent>
@@ -575,4 +832,3 @@ const UserManagement = () => {
 };
 
 export default UserManagement;
-

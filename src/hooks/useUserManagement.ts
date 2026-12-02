@@ -4,6 +4,13 @@ import { useEffect, useMemo } from 'react';
 import Alert from '@/utils/alert';
 import { sendNewUserCredentials } from '@/utils/whatsapp';
 
+export interface AssignedSuperiorInfo {
+    id: string;
+    full_name: string;
+    email: string;
+    role: string;
+}
+
 export interface UserProfile {
     id: string;
     full_name: string;
@@ -12,6 +19,8 @@ export interface UserProfile {
     department: string | null;
     created_at: string;
     user_roles: Array<{ role: string }>;
+    supervisor_id?: string | null;
+    supervisor?: AssignedSuperiorInfo | null;
 }
 
 export interface RoleStats {
@@ -52,18 +61,54 @@ const resolveIsDisabled = (rawStatus: any): boolean => {
     return isDisabled ?? false;
 };
 
+const persistEmployeeSupervisor = async (
+    employeeId: string,
+    supervisorId: string | null,
+) => {
+    // Prefer SECURITY DEFINER RPC (handles policy validation & atomic replacement)
+    const { error: rpcError } = await (supabase as any).rpc('assign_employee_supervisor', {
+        employee_id_param: employeeId,
+        supervisor_id_param: supervisorId || null,
+    });
+
+    if (!rpcError) return;
+
+    // Fallback to direct table operations if migration RPC isn't applied yet
+    const isMissingFunction =
+        rpcError.code === '42883' ||
+        String(rpcError.message || '').toLowerCase().includes('assign_employee_supervisor');
+
+    if (!isMissingFunction) {
+        throw rpcError;
+    }
+
+    const { error: delError } = await supabase
+        .from('supervisor_employees')
+        .delete()
+        .eq('employee_id', employeeId);
+    if (delError) throw delError;
+
+    if (supervisorId) {
+        const { error: insError } = await supabase
+            .from('supervisor_employees')
+            .insert({ supervisor_id: supervisorId, employee_id: employeeId });
+        if (insError) throw insError;
+    }
+};
+
 // ─── Main Hook ───────────────────────────────────────────────────────────────
 
 export const useUserManagement = () => {
     const queryClient = useQueryClient();
 
-    // 1. Fetch Users + Roles in parallel (2 queries instead of N+1)
+    // 1. Fetch Users + Roles + Superior Mappings in parallel
     const { data: rawData, isLoading: isUsersLoading } = useQuery({
         queryKey: ['user_management'],
         queryFn: async () => {
-            const [profilesResult, rolesResult] = await Promise.all([
+            const [profilesResult, rolesResult, supervisorLinksResult] = await Promise.all([
                 supabase.from('profiles').select('*').order('created_at', { ascending: false }),
                 supabase.from('user_roles').select('user_id, role'),
+                supabase.from('supervisor_employees').select('supervisor_id, employee_id'),
             ]);
 
             if (profilesResult.error) throw profilesResult.error;
@@ -71,21 +116,72 @@ export const useUserManagement = () => {
 
             const profiles = profilesResult.data || [];
             const roles = rolesResult.data || [];
+            const supervisorLinks = supervisorLinksResult.data || [];
 
-            const users: UserProfile[] = profiles.map(profile => ({
-                ...profile,
-                user_roles: roles.filter(r => r.user_id === profile.id),
-            }));
+            const profileMap = new Map(profiles.map(p => [p.id, p]));
+            const roleMap = new Map<string, string>();
+            const roleOrder: Record<string, number> = { admin: 1, manager: 2, supervisor: 3, employee: 4 };
+            roles.forEach((r) => {
+                const existing = roleMap.get(r.user_id);
+                if (!existing || (roleOrder[r.role] ?? 9) < (roleOrder[existing] ?? 9)) {
+                    roleMap.set(r.user_id, r.role);
+                }
+            });
+
+            const supervisorByEmployee = new Map<string, string>();
+            supervisorLinks.forEach((link: { supervisor_id: string; employee_id: string }) => {
+                if (!supervisorByEmployee.has(link.employee_id)) {
+                    supervisorByEmployee.set(link.employee_id, link.supervisor_id);
+                }
+            });
+
+            const users: UserProfile[] = profiles.map(profile => {
+                const supervisorId = supervisorByEmployee.get(profile.id) || null;
+                const supProfile = supervisorId ? profileMap.get(supervisorId) : null;
+                const supervisor: AssignedSuperiorInfo | null = supProfile
+                    ? {
+                        id: supProfile.id,
+                        full_name: supProfile.full_name,
+                        email: supProfile.email,
+                        role: roleMap.get(supProfile.id) || 'supervisor',
+                    }
+                    : null;
+
+                return {
+                    ...profile,
+                    user_roles: roles.filter(r => r.user_id === profile.id),
+                    supervisor_id: supervisorId,
+                    supervisor,
+                };
+            });
 
             return { users, roles };
         },
-        staleTime: 30_000, // cache for 30s — user lists don't change every second
+        staleTime: 30_000,
     });
 
     const users = rawData?.users ?? [];
     const allRoles = rawData?.roles ?? [];
 
-    // 2. Compute role stats from already-fetched roles data (no extra query!)
+    // Eligible superiors list (Supervisors first, then Managers, then Admins)
+    const eligibleSuperiors: AssignedSuperiorInfo[] = useMemo(() => {
+        const weight: Record<string, number> = { supervisor: 1, manager: 2, admin: 3 };
+        return users
+            .map((u) => ({
+                id: u.id,
+                full_name: u.full_name,
+                email: u.email,
+                role: u.user_roles?.[0]?.role || 'employee',
+            }))
+            .filter((u) => ['supervisor', 'manager', 'admin'].includes(u.role))
+            .sort(
+                (a, b) =>
+                    (weight[a.role] ?? 9) - (weight[b.role] ?? 9) ||
+                    a.full_name.localeCompare(b.full_name),
+            );
+    }, [users]);
+
+    // 2. Compute role stats from already-fetched roles data
     const roleStats: RoleStats = useMemo(() => {
         const stats: RoleStats = { admin: 0, manager: 0, supervisor: 0, employee: 0 };
         allRoles.forEach((r: any) => {
@@ -96,13 +192,12 @@ export const useUserManagement = () => {
         return stats;
     }, [allRoles]);
 
-    // 3. Fetch account statuses in ONE batched parallel call (fixes N+1 loop)
+    // 3. Fetch account statuses in ONE batched parallel call
     const { data: userAccountStatus = {}, isLoading: isStatusLoading } = useQuery({
         queryKey: ['user_account_status', users.map(u => u.id)],
         queryFn: async () => {
             if (!users.length) return {};
 
-            // Fire ALL rpc calls in parallel instead of a sequential for-loop
             const results = await Promise.all(
                 users.map(u =>
                     (supabase as any)
@@ -128,14 +223,17 @@ export const useUserManagement = () => {
 
     const isLoading = isUsersLoading;
 
-    // 4. Real-time subscription
+    // 4. Real-time subscription (profiles, roles, and supervisor_employees)
     useEffect(() => {
         const channel = supabase
-            .channel('public:profiles_and_roles')
+            .channel('public:profiles_roles_supervisors')
             .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
                 queryClient.invalidateQueries({ queryKey: ['user_management'] });
             })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'user_roles' }, () => {
+                queryClient.invalidateQueries({ queryKey: ['user_management'] });
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'supervisor_employees' }, () => {
                 queryClient.invalidateQueries({ queryKey: ['user_management'] });
             })
             .subscribe();
@@ -143,17 +241,29 @@ export const useUserManagement = () => {
         return () => { supabase.removeChannel(channel); };
     }, [queryClient]);
 
-    // 5. Update user mutation
+    // 5. Update user mutation (includes Superior assignment sync)
     const updateUser = useMutation({
         mutationFn: async ({
             userId,
             formData,
             currentRole,
+            currentSupervisorId,
         }: {
             userId: string;
-            formData: { full_name: string; phone: string; department: string; role: string };
+            formData: {
+                full_name: string;
+                phone: string;
+                department: string;
+                role: string;
+                supervisor_id?: string | null;
+            };
             currentRole: string;
+            currentSupervisorId?: string | null;
         }) => {
+            if (formData.role === 'employee' && !formData.supervisor_id) {
+                throw new Error('Every Employee role requires an assigned Superior/Supervisor.');
+            }
+
             const { error: profileError } = await supabase
                 .from('profiles')
                 .update({
@@ -172,17 +282,25 @@ export const useUserManagement = () => {
                     .insert({ user_id: userId, role: formData.role });
                 if (roleError) throw roleError;
             }
+
+            const nextSupervisorId =
+                formData.role === 'admin' ? null : (formData.supervisor_id || null);
+
+            if (nextSupervisorId !== (currentSupervisorId || null) || currentRole !== formData.role) {
+                await persistEmployeeSupervisor(userId, nextSupervisorId);
+            }
         },
         onSuccess: () => {
             Alert.success('User updated successfully');
             queryClient.invalidateQueries({ queryKey: ['user_management'] });
+            queryClient.invalidateQueries({ queryKey: ['tasks'] });
         },
         onError: (error: any) => {
             Alert.error('Error', error.message);
         },
     });
 
-    // 6. Add user mutation
+    // 6. Add user mutation (enforces mandatory Superior assignment for Employee role)
     const addUser = useMutation({
         mutationFn: async (newUserFormData: {
             full_name: string;
@@ -191,7 +309,12 @@ export const useUserManagement = () => {
             phone: string;
             department: string;
             role: string;
+            supervisor_id?: string | null;
         }) => {
+            if (newUserFormData.role === 'employee' && !newUserFormData.supervisor_id) {
+                throw new Error('Every Employee role requires an assigned Superior/Supervisor.');
+            }
+
             const { data: authData, error: authError } = await supabase.auth.signUp({
                 email: newUserFormData.email,
                 password: newUserFormData.password,
@@ -217,6 +340,11 @@ export const useUserManagement = () => {
                 role_param: newUserFormData.role,
             });
             if (roleError) throw roleError;
+
+            // Assign Superior/Supervisor for Employee (mandatory) or Supervisor/Manager (optional)
+            if (newUserFormData.supervisor_id && newUserFormData.role !== 'admin') {
+                await persistEmployeeSupervisor(authData.user.id, newUserFormData.supervisor_id);
+            }
 
             if (newUserFormData.phone) {
                 try {
@@ -310,7 +438,7 @@ export const useUserManagement = () => {
 
     // 10. Change User Password mutation (Admin only)
     const changeUserPassword = useMutation({
-        mutationFn: async ({ userId, newPassword }: { userId: string, newPassword: string }) => {
+        mutationFn: async ({ userId, newPassword }: { userId: string; newPassword: string }) => {
             const { error } = await (supabase as any).rpc('admin_update_user_password', {
                 target_user_id_param: userId,
                 new_password_param: newPassword
@@ -327,6 +455,7 @@ export const useUserManagement = () => {
 
     return {
         users,
+        eligibleSuperiors,
         roleStats,
         userAccountStatus,
         isLoading,

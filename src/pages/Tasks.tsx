@@ -13,7 +13,7 @@ import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { useTimer } from '@/contexts/TimerContext';
 import { TaskTimer } from '@/components/TaskTimer';
-import { Plus, CheckCircle, Clock, AlertCircle, CheckSquare, Users, Filter, Eye, Edit, Trash2, MapPin, FileCheck, File, X, Camera, TrendingUp, Award, Target, Link2, ChevronDown, Search, ArrowLeft, Mic, Send, MessageSquare, Image } from 'lucide-react';
+import { Plus, CheckCircle, Clock, AlertCircle, CheckSquare, Users, Filter, Eye, Edit, Trash2, MapPin, FileCheck, File, X, Camera, TrendingUp, Award, Target, Link2, ChevronDown, Search, ArrowLeft, Mic, Send, MessageSquare, Image, Lock, Unlock, ShieldCheck } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
 import FileUpload from '@/components/FileUpload';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -70,6 +70,7 @@ interface Task {
   priority: string;
   due_date: string;
   created_at: string;
+  completed_at?: string | null;
   location_required: boolean;
   requires_proof: boolean;
   proof_url: string | null;
@@ -85,6 +86,11 @@ interface Task {
   job_id?: string | null;
   geofence_id?: string | null;
   created_by: string;
+  allow_employee_edit?: boolean;
+  edit_permission_updated_by?: string | null;
+  edit_permission_updated_at?: string | null;
+  assigned_superior_ids?: string[];
+  assigned_superiors?: Profile[];
   task_assignees?: Array<{
     user_id: string;
     profiles: Profile;
@@ -195,7 +201,13 @@ const SearchableSelect = React.memo(({
 const MemoizedKanbanCard = React.memo(({ task, renderCard }: { task: any, renderCard: (task: any) => JSX.Element }) => {
   return renderCard(task);
 }, (prevProps, nextProps) => {
-  return prevProps.task.id === nextProps.task.id && prevProps.task.status === nextProps.task.status && prevProps.task.priority === nextProps.task.priority && prevProps.task.updated_at === nextProps.task.updated_at;
+  return (
+    prevProps.task.id === nextProps.task.id &&
+    prevProps.task.status === nextProps.task.status &&
+    prevProps.task.priority === nextProps.task.priority &&
+    prevProps.task.updated_at === nextProps.task.updated_at &&
+    prevProps.task.allow_employee_edit === nextProps.task.allow_employee_edit
+  );
 });
 
 const Tasks = () => {
@@ -259,17 +271,35 @@ const Tasks = () => {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
   const commentScrollRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const { user, isAdmin, isSupervisor, userRole, getDashboardRoute } = useAuth();
+  const { user, isAdmin, isManager, isSupervisor, isEmployee, userRole, getDashboardRoute } = useAuth();
   const { hasAccess, canEdit, checkAccessAndNavigate, loading: permissionsLoading } = usePermissions();
   const { isTimerRunning, getFormattedTime } = useTimer();
   const canCommentOnTasks = canEdit('tasks') || isAdmin;
+  const isSuperiorOrAdmin = isAdmin || isManager || isSupervisor;
+
+  // Determines whether the logged-in user holds Superior/Admin authority over a specific task
+  const isTaskAuthority = useCallback((task?: Task | null): boolean => {
+    if (!user?.id) return false;
+    if (isAdmin || isManager) return true;
+    if (!task) return isSupervisor;
+    if (task.assigned_superior_ids?.includes(user.id)) return true;
+    if (isSupervisor && task.created_by === user.id) return true;
+    return false;
+  }, [user?.id, isAdmin, isManager, isSupervisor]);
+
+  // Task editing is DISABLED by default for regular employees unless explicitly enabled by Admin or their Superior
+  const canEditTaskRecord = useCallback((task?: Task | null): boolean => {
+    if (!canEdit('tasks')) return false;
+    if (isTaskAuthority(task)) return true;
+    return Boolean(task?.allow_employee_edit);
+  }, [canEdit, isTaskAuthority]);
 
   const activeEmployeeFilter = useMemo(() => {
-    if (!isAdmin && !isSupervisor) {
+    if (!isAdmin && !isManager && !isSupervisor) {
       return user?.id || 'all';
     }
     return employeeFilter;
-  }, [isAdmin, isSupervisor, user?.id, employeeFilter]);
+  }, [isAdmin, isManager, isSupervisor, user?.id, employeeFilter]);
 
   const statusOptions = useMemo(() => [
     { value: 'all', label: 'All Statuses', searchString: 'All Statuses' },
@@ -746,6 +776,7 @@ const Tasks = () => {
     due_date: string;
     location_required: boolean;
     requires_proof: boolean;
+    allow_employee_edit: boolean;
     assignee_ids: string[];
     job_id?: string | null;
     geofence_id?: string | null;
@@ -757,6 +788,7 @@ const Tasks = () => {
     due_date: '',
     location_required: false,
     requires_proof: false,
+    allow_employee_edit: false,
     assignee_ids: [],
     job_id: null,
     geofence_id: null,
@@ -1313,6 +1345,7 @@ const Tasks = () => {
             due_date: convertDateForDatabase(formData.due_date),
             location_required: formData.location_required,
             requires_proof: formData.requires_proof,
+            allow_employee_edit: isSuperiorOrAdmin ? Boolean(formData.allow_employee_edit) : false,
             created_by: user?.id,
             status: 'not_started',
             job_id: formData.job_id || null,
@@ -1364,7 +1397,44 @@ const Tasks = () => {
       const createdTaskCode = taskData.task_identification_code || formData.task_identification_code || null;
       const createdTaskLink = buildTaskLink(taskData.id, createdTaskCode);
 
-      // If an employee (non-admin) creates a task, specifically notify all admins
+      // If an employee (non-admin) creates a task, notify their assigned Superior AND Admins
+      if (!isAdmin && userSupervisor) {
+        try {
+          await supabase.from('notifications').insert({
+            user_id: userSupervisor.id,
+            type: 'info',
+            title: 'New Team Member Task Created',
+            message: `${creatorName} created task "${taskData.title}" (Employee edit is locked by default).`,
+            action_url: `/tasks?taskId=${taskData.id}`,
+            action_label: 'Monitor Task',
+          });
+        } catch (err) {
+          console.warn('Failed to send in-app notification to superior:', err);
+        }
+
+        if (userSupervisor.phone) {
+          try {
+            await sendEmployeeSelfTaskNotification({
+              adminPhone: userSupervisor.phone,
+              adminName: userSupervisor.full_name,
+              employeeName: creatorName,
+              taskId: taskData.id,
+              taskCode: createdTaskCode,
+              taskTitle: taskData.title,
+              taskDescription: taskData.description || undefined,
+              priority: taskData.priority,
+              taskLink: createdTaskLink,
+              createdAt: new Date().toISOString(),
+              latitude: 0,
+              longitude: 0,
+              locationName: 'Task created by assigned team member (Superior monitoring)',
+            });
+          } catch (error) {
+            console.error(`Failed to send WhatsApp notification to superior ${userSupervisor.full_name}:`, error);
+          }
+        }
+      }
+
       if (!isAdmin && adminContacts.length > 0) {
         // Send WhatsApp notification to all admins
         for (const admin of adminContacts) {
@@ -1459,6 +1529,7 @@ const Tasks = () => {
         due_date: '',
         location_required: false,
         requires_proof: false,
+        allow_employee_edit: false,
         assignee_ids: [],
         job_id: null,
         geofence_id: null,
@@ -1473,7 +1544,82 @@ const Tasks = () => {
     }
   };
 
+  const handleToggleEmployeeEdit = useCallback(async (task: Task) => {
+    if (!isTaskAuthority(task)) {
+      Alert.error('Access Denied', 'Only an Admin or the assigned Superior can enable or disable task editing for employees.');
+      return;
+    }
+
+    const nextAllowEdit = !task.allow_employee_edit;
+    try {
+      const { error: rpcError } = await (supabase as any).rpc('toggle_task_employee_edit', {
+        task_id_param: task.id,
+        allow_edit_param: nextAllowEdit,
+      });
+
+      if (rpcError) {
+        const isMissingFunction =
+          rpcError.code === '42883' ||
+          String(rpcError.message || '').toLowerCase().includes('toggle_task_employee_edit');
+        if (!isMissingFunction) throw rpcError;
+
+        const { error: fallbackError } = await supabase
+          .from('tasks')
+          .update({
+            allow_employee_edit: nextAllowEdit,
+            edit_permission_updated_by: user?.id,
+            edit_permission_updated_at: new Date().toISOString(),
+          } as any)
+          .eq('id', task.id);
+        if (fallbackError) throw fallbackError;
+      }
+
+      // Notify assigned employee(s) about the edit permission change
+      const assigneeIds = getTaskAssigneeIds(task).filter((uid) => uid !== user?.id);
+      if (assigneeIds.length > 0) {
+        try {
+          await supabase.from('notifications').insert(
+            assigneeIds.map((uid) => ({
+              user_id: uid,
+              type: nextAllowEdit ? 'info' : 'warning',
+              title: nextAllowEdit ? 'Task Editing Enabled' : 'Task Editing Locked',
+              message: nextAllowEdit
+                ? `${getCurrentUserName()} enabled task editing for "${task.title}".`
+                : `${getCurrentUserName()} locked task editing for "${task.title}".`,
+              action_url: `/tasks?taskId=${task.id}`,
+              action_label: 'Open Task',
+            })),
+          );
+        } catch {
+          // Best-effort notification
+        }
+      }
+
+      if (selectedTask?.id === task.id) {
+        setSelectedTask({ ...selectedTask, allow_employee_edit: nextAllowEdit });
+      }
+
+      Alert.success(
+        nextAllowEdit ? 'Employee Edit Enabled' : 'Employee Edit Locked',
+        nextAllowEdit
+          ? `Assigned employee(s) can now edit "${task.title}".`
+          : `Editing has been disabled for assigned employee(s) on "${task.title}".`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    } catch (error: any) {
+      Alert.error('Error', error.message || 'Failed to update task edit permission');
+    }
+  }, [isTaskAuthority, user?.id, selectedTask, queryClient]);
+
   const handleEditTask = (task: Task) => {
+    if (!canEditTaskRecord(task)) {
+      Alert.info(
+        'Task Editing Disabled',
+        'Task editing is disabled by default for employees. Please request your assigned Superior or Admin to enable editing for this task.',
+      );
+      return;
+    }
+
     setSelectedTask(task);
     setFormData({
       title: task.title,
@@ -1482,6 +1628,7 @@ const Tasks = () => {
       due_date: formatDateForInput(task.due_date),
       location_required: task.location_required || false,
       requires_proof: task.requires_proof || false,
+      allow_employee_edit: Boolean(task.allow_employee_edit),
       assignee_ids: task.task_assignees?.map(a => a.user_id) || [],
       job_id: task.job_id || null,
       geofence_id: task.geofence_id || null,
@@ -1494,19 +1641,34 @@ const Tasks = () => {
     e.preventDefault();
     if (!selectedTask || !user?.id) return;
 
+    if (!canEditTaskRecord(selectedTask)) {
+      Alert.error(
+        'Editing Not Permitted',
+        'Task editing is disabled. Contact your Superior or Admin to enable editing.',
+      );
+      return;
+    }
+
     try {
+      const updatePayload: Record<string, any> = {
+        title: formData.title,
+        description: formData.description,
+        priority: formData.priority,
+        due_date: convertDateForDatabase(formData.due_date),
+        location_required: formData.location_required,
+        requires_proof: formData.requires_proof,
+        geofence_id: formData.geofence_id || null,
+        task_identification_code: formData.task_identification_code || null,
+      };
+
+      // Only Admin/Manager/Superior can change allow_employee_edit
+      if (isTaskAuthority(selectedTask)) {
+        updatePayload.allow_employee_edit = Boolean(formData.allow_employee_edit);
+      }
+
       const { error: taskError } = await supabase
         .from('tasks')
-        .update({
-          title: formData.title,
-          description: formData.description,
-          priority: formData.priority,
-          due_date: convertDateForDatabase(formData.due_date),
-          location_required: formData.location_required,
-          requires_proof: formData.requires_proof,
-          geofence_id: formData.geofence_id || null,
-          task_identification_code: formData.task_identification_code || null,
-        })
+        .update(updatePayload)
         .eq('id', selectedTask.id);
 
       if (taskError) throw taskError;
@@ -1548,17 +1710,78 @@ const Tasks = () => {
 
   const handleUpdateStatus = async (taskId: string, newStatus: 'not_started' | 'pending' | 'in_progress' | 'completed' | 'cancelled') => {
     try {
+      const targetTask = tasks.find((t) => t.id === taskId);
+      const userHasAuthority = isTaskAuthority(targetTask);
+
+      // Superior Authorization Policy: Employees cannot directly self-complete tasks.
+      // Completion requests always route through 'pending_approval' to their assigned Superior.
+      const effectiveStatus =
+        !userHasAuthority && newStatus === 'completed' ? 'pending_approval' : newStatus;
+
       const { error } = await supabase
         .from('tasks')
         .update({
-          status: newStatus,
-          ...(newStatus === 'completed' ? { completed_at: new Date().toISOString() } : {}),
+          status: effectiveStatus,
+          ...(effectiveStatus === 'completed' || effectiveStatus === 'pending_approval'
+            ? { completed_at: new Date().toISOString() }
+            : {}),
         })
         .eq('id', taskId);
 
       if (error) throw error;
 
-      // Removed toast - status change is visible in UI immediately
+      if (!userHasAuthority && newStatus === 'completed') {
+        Alert.success(
+          'Submitted for Superior Approval',
+          'Your task has been sent to your assigned Superior for authorization.',
+        );
+
+        // Notify assigned Superior(s) via in-app notification & WhatsApp
+        const superiorTargets =
+          targetTask?.assigned_superiors && targetTask.assigned_superiors.length > 0
+            ? targetTask.assigned_superiors
+            : userSupervisor
+              ? [userSupervisor]
+              : [];
+
+        if (superiorTargets.length > 0) {
+          try {
+            await supabase.from('notifications').insert(
+              superiorTargets.map((sup) => ({
+                user_id: sup.id,
+                type: 'warning',
+                title: 'Task Pending Superior Approval',
+                message: `${getCurrentUserName()} submitted "${targetTask?.title || 'a task'}" for your approval.`,
+                action_url: `/tasks?taskId=${taskId}`,
+                action_label: 'Review & Approve',
+              })),
+            );
+          } catch (notifyErr) {
+            console.warn('Could not insert superior notification:', notifyErr);
+          }
+
+          for (const sup of superiorTargets) {
+            if (sup.phone) {
+              try {
+                await sendSupervisorTaskCompletionNotification({
+                  supervisorName: sup.full_name,
+                  supervisorPhone: sup.phone,
+                  employeeName: getCurrentUserName(),
+                  taskId,
+                  taskCode: targetTask?.task_identification_code,
+                  taskTitle: targetTask?.title || taskId,
+                  taskDescription: targetTask?.description || undefined,
+                  taskLink: getTaskLink(taskId, targetTask?.task_identification_code),
+                  proofUrl: targetTask?.proof_photo_url || '',
+                });
+              } catch (waErr) {
+                console.error('Error notifying superior on WhatsApp:', waErr);
+              }
+            }
+          }
+        }
+      }
+
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
     } catch (error: any) {
       const { default: Alert } = await import('@/utils/alert');
@@ -1698,7 +1921,7 @@ const Tasks = () => {
 
     if (updateError) throw updateError;
 
-    Alert.success('Task completed! Proof uploaded. Waiting for admin approval.');
+    Alert.success('Task submitted! Proof uploaded. Waiting for Superior / Admin approval.');
 
     if (proofUrl) {
       await notifyAdminsWithProof({
@@ -1751,6 +1974,12 @@ const Tasks = () => {
   };
 
   const handleApproveTask = async (taskId: string) => {
+    const targetTask = tasks.find((t) => t.id === taskId);
+    if (!isTaskAuthority(targetTask)) {
+      Alert.error('Authorization Required', 'Only the assigned Superior, Manager, or Admin can approve this task.');
+      return;
+    }
+
     const confirmed = await Alert.confirm(
       'Approve Task',
       'Are you sure you want to approve this task?'
@@ -1769,6 +1998,24 @@ const Tasks = () => {
 
       if (error) throw error;
 
+      const assigneeIds = getTaskAssigneeIds(targetTask).filter((uid) => uid !== user?.id);
+      if (assigneeIds.length > 0) {
+        try {
+          await supabase.from('notifications').insert(
+            assigneeIds.map((uid) => ({
+              user_id: uid,
+              type: 'success',
+              title: 'Task Approved by Superior',
+              message: `${getCurrentUserName()} approved "${targetTask?.title || 'your task'}".`,
+              action_url: `/tasks?taskId=${taskId}`,
+              action_label: 'View Task',
+            })),
+          );
+        } catch {
+          // Best-effort notification
+        }
+      }
+
       Alert.success('Task approved successfully');
 
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
@@ -1778,6 +2025,12 @@ const Tasks = () => {
   };
 
   const handleRejectTask = async (taskId: string) => {
+    const targetTask = tasks.find((t) => t.id === taskId);
+    if (!isTaskAuthority(targetTask)) {
+      Alert.error('Authorization Required', 'Only the assigned Superior, Manager, or Admin can reject this task.');
+      return;
+    }
+
     const reason = await Alert.prompt(
       'Reject Task',
       'Please provide a reason for rejection:',
@@ -1866,11 +2119,28 @@ const Tasks = () => {
         }
       }
 
-      const { default: Alert } = await import('@/utils/alert');
+      if (employeeIdsToReassign.length > 0) {
+        try {
+          await supabase.from('notifications').insert(
+            employeeIdsToReassign
+              .filter((uid: string) => uid !== user?.id)
+              .map((uid: string) => ({
+                user_id: uid,
+                type: 'error',
+                title: 'Task Revision Requested by Superior',
+                message: `${getCurrentUserName()} returned "${taskData.title}" for revision. Reason: ${reason}`,
+                action_url: `/tasks?taskId=${taskId}`,
+                action_label: 'Open Task',
+              })),
+          );
+        } catch {
+          // Best-effort notification
+        }
+      }
+
       Alert.success('Task rejected and re-assigned to employee(s) for revision');
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
     } catch (error: any) {
-      const { default: Alert } = await import('@/utils/alert');
       Alert.error('Error', error.message);
     }
   };
@@ -2341,6 +2611,7 @@ const Tasks = () => {
           canEdit={canEdit('tasks')}
           onStatusChange={(newStatus) => handleUpdateStatus(task.id, newStatus as any)}
           allowManualCompletion={!task.requires_proof}
+          completionLabel={!isTaskAuthority(task) ? 'Submit Approval' : 'Complete'}
           compact
         />
         <div className="flex flex-wrap gap-1.5">
@@ -2349,9 +2620,52 @@ const Tasks = () => {
             Details
           </Button>
           {canEdit('tasks') && (
-            <Button size="sm" variant="outline" className="text-xs" onClick={() => handleEditTask(task)}>
-              <Edit className="w-3 h-3 mr-1" />
-              Edit
+            canEditTaskRecord(task) ? (
+              <Button size="sm" variant="outline" className="text-xs" onClick={() => handleEditTask(task)}>
+                <Edit className="w-3 h-3 mr-1" />
+                Edit
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-xs opacity-60 cursor-not-allowed"
+                disabled
+                title="Task editing is disabled by default. Ask your Superior or Admin to enable editing."
+              >
+                <Lock className="w-3 h-3 mr-1" />
+                Edit Locked
+              </Button>
+            )
+          )}
+          {isTaskAuthority(task) && (
+            <Button
+              size="sm"
+              variant={task.allow_employee_edit ? 'secondary' : 'outline'}
+              className={cn(
+                'text-xs',
+                task.allow_employee_edit
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                  : 'text-muted-foreground',
+              )}
+              onClick={() => handleToggleEmployeeEdit(task)}
+              title={
+                task.allow_employee_edit
+                  ? 'Click to lock editing for assigned employee(s)'
+                  : 'Click to enable editing for assigned employee(s)'
+              }
+            >
+              {task.allow_employee_edit ? (
+                <>
+                  <Unlock className="w-3 h-3 mr-1" />
+                  Emp Edit: On
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3 h-3 mr-1" />
+                  Emp Edit: Off
+                </>
+              )}
             </Button>
           )}
           <Button size="sm" variant="outline" className="text-xs" onClick={() => handleCopyTaskLink(task.id)}>
@@ -2380,7 +2694,7 @@ const Tasks = () => {
               Delete
             </Button>
           )}
-          {(isAdmin || isSupervisor) && task.status === 'pending_approval' && (
+          {isTaskAuthority(task) && task.status === 'pending_approval' && (
             <>
               <Button size="sm" variant="success" className="text-xs" onClick={() => handleApproveTask(task.id)}>
                 <CheckCircle className="w-3 h-3 mr-1" />
@@ -2401,7 +2715,7 @@ const Tasks = () => {
         </div>
       </CardContent>
     </Card>
-  ), [canEdit, isAdmin, handleOpenTaskDetails, handleEditTask, handleCopyTaskLink, handleAdminForceComplete, handleDeleteTask, handleApproveTask, handleRejectTask, handleCompleteTask, handleUpdateStatus]);
+  ), [canEdit, isAdmin, isTaskAuthority, canEditTaskRecord, handleToggleEmployeeEdit, handleOpenTaskDetails, handleEditTask, handleCopyTaskLink, handleAdminForceComplete, handleDeleteTask, handleApproveTask, handleRejectTask, handleCompleteTask, handleUpdateStatus]);
 
   // Removed blocking loading spinner - page loads immediately
   // Only wait for permissions, but show page structure immediately
@@ -2613,6 +2927,37 @@ const Tasks = () => {
                           Requires Proof/Photo
                         </Label>
                       </div>
+
+                      {/* Employee Task Edit Access Control (Default Disabled) */}
+                      {isSuperiorOrAdmin ? (
+                        <div className="p-3 rounded-xl border border-primary/25 bg-primary-container/20 space-y-1.5">
+                          <div className="flex items-center space-x-2">
+                            <Checkbox
+                              id="allow_employee_edit"
+                              checked={formData.allow_employee_edit}
+                              onCheckedChange={(checked) =>
+                                setFormData({ ...formData, allow_employee_edit: checked as boolean })
+                              }
+                            />
+                            <Label htmlFor="allow_employee_edit" className="cursor-pointer font-semibold flex items-center gap-1.5">
+                              {formData.allow_employee_edit ? (
+                                <Unlock className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Lock className="w-3.5 h-3.5 text-muted-foreground" />
+                              )}
+                              Allow Assigned Employee(s) to Edit Task
+                            </Label>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground pl-6">
+                            Disabled by default for all new tasks. Only Admin or the assigned Superior can enable task editing for employees.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="p-2.5 rounded-xl border border-border bg-muted/40 text-[11px] text-muted-foreground flex items-center gap-2">
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Task editing is locked by default after creation. Your assigned Superior or Admin controls edit access and task approval.</span>
+                        </div>
+                      )}
                     </div>
                     <div className="space-y-2">
                       <Label>Assign To Employees (multiple)</Label>
@@ -2862,6 +3207,31 @@ const Tasks = () => {
                           Requires Proof/Photo
                         </Label>
                       </div>
+
+                      {isTaskAuthority(selectedTask) && (
+                        <div className="p-3 rounded-xl border border-primary/25 bg-primary-container/20 space-y-1.5">
+                          <div className="flex items-center space-x-2">
+                            <Checkbox
+                              id="edit_allow_employee_edit"
+                              checked={formData.allow_employee_edit}
+                              onCheckedChange={(checked) =>
+                                setFormData({ ...formData, allow_employee_edit: checked as boolean })
+                              }
+                            />
+                            <Label htmlFor="edit_allow_employee_edit" className="cursor-pointer font-semibold flex items-center gap-1.5">
+                              {formData.allow_employee_edit ? (
+                                <Unlock className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Lock className="w-3.5 h-3.5 text-muted-foreground" />
+                              )}
+                              Allow Assigned Employee(s) to Edit Task
+                            </Label>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground pl-6">
+                            Toggle whether assigned employees are allowed to edit task details.
+                          </p>
+                        </div>
+                      )}
                     </div>
                     <div className="space-y-2">
                       <Label>Assign To Employees (multiple)</Label>
@@ -2951,7 +3321,7 @@ const Tasks = () => {
           <CardContent>
             <div className={cn(
               "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4",
-              (isAdmin || isSupervisor) ? "2xl:grid-cols-7" : "2xl:grid-cols-6"
+              (isAdmin || isManager || isSupervisor) ? "2xl:grid-cols-7" : "2xl:grid-cols-6"
             )}>
               <div className="space-y-2 flex flex-col">
                 <Label htmlFor="status-filter" className="text-xs sm:text-sm">Status</Label>
@@ -2975,7 +3345,7 @@ const Tasks = () => {
                   searchPlaceholder="Search priority..."
                 />
               </div>
-              {(isAdmin || isSupervisor) && (
+              {(isAdmin || isManager || isSupervisor) && (
                 <div className="space-y-2 flex flex-col">
                   <Label htmlFor="employee-filter" className="text-xs sm:text-sm">Employee</Label>
                   <SearchableSelect
@@ -3722,6 +4092,7 @@ const Tasks = () => {
                         canEdit={canEdit('tasks')}
                         onStatusChange={(newStatus) => handleUpdateStatus(task.id, newStatus as any)}
                         allowManualCompletion={!task.requires_proof}
+                        completionLabel={!isTaskAuthority(task) ? 'Submit Approval' : 'Complete'}
                         compact={true}
                       />
 
@@ -3748,8 +4119,8 @@ const Tasks = () => {
                         </Button>
                       )}
 
-                      {/* Admin Approval Buttons - Only show for pending_approval tasks */}
-                      {(isAdmin || isSupervisor) && task.status === 'pending_approval' && (
+                      {/* Superior / Admin Approval Buttons - Only show for pending_approval tasks */}
+                      {isTaskAuthority(task) && task.status === 'pending_approval' && (
                         <>
                           <Button size="sm" variant="success" className="text-xs sm:text-sm" onClick={() => handleApproveTask(task.id)}>
                             <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
@@ -3762,16 +4133,61 @@ const Tasks = () => {
                         </>
                       )}
 
-                      {/* Edit Button - Only for admins/managers */}
+                      {/* Edit Button - Disabled by default for regular employees unless enabled by Admin/Superior */}
                       {canEdit('tasks') && (
+                        canEditTaskRecord(task) ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs sm:text-sm"
+                            onClick={() => handleEditTask(task)}
+                          >
+                            <Edit className="w-3 h-3 sm:w-4 sm:h-4" />
+                            <span className="sr-only sm:not-sr-only sm:ml-1">Edit</span>
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs sm:text-sm opacity-60 cursor-not-allowed"
+                            disabled
+                            title="Task editing is disabled by default. Ask your Superior or Admin to enable editing."
+                          >
+                            <Lock className="w-3 h-3 sm:w-4 sm:h-4" />
+                            <span className="sr-only sm:not-sr-only sm:ml-1">Edit Locked</span>
+                          </Button>
+                        )
+                      )}
+
+                      {/* Superior / Admin 1-Click Employee Edit Access Toggle */}
+                      {isTaskAuthority(task) && (
                         <Button
                           size="sm"
-                          variant="outline"
-                          className="text-xs sm:text-sm"
-                          onClick={() => handleEditTask(task)}
+                          variant={task.allow_employee_edit ? 'secondary' : 'outline'}
+                          className={cn(
+                            'text-xs sm:text-sm',
+                            task.allow_employee_edit
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                              : 'text-muted-foreground',
+                          )}
+                          onClick={() => handleToggleEmployeeEdit(task)}
+                          title={
+                            task.allow_employee_edit
+                              ? 'Lock employee editing on this task'
+                              : 'Enable employee editing on this task'
+                          }
                         >
-                          <Edit className="w-3 h-3 sm:w-4 sm:h-4" />
-                          <span className="sr-only sm:not-sr-only sm:ml-1">Edit</span>
+                          {task.allow_employee_edit ? (
+                            <>
+                              <Unlock className="w-3 h-3 sm:w-4 sm:h-4 mr-1" />
+                              <span className="hidden sm:inline">Emp Edit: On</span>
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-3 h-3 sm:w-4 sm:h-4 mr-1" />
+                              <span className="hidden sm:inline">Emp Edit: Off</span>
+                            </>
+                          )}
                         </Button>
                       )}
 
@@ -3978,12 +4394,61 @@ const Tasks = () => {
                   status={selectedTask.status}
                   canEdit={canEdit('tasks')}
                   onStatusChange={(newStatus) => {
+                    const effective =
+                      !isTaskAuthority(selectedTask) && newStatus === 'completed'
+                        ? 'pending_approval'
+                        : newStatus;
                     handleUpdateStatus(selectedTask.id, newStatus as any);
-                    setSelectedTask({ ...selectedTask, status: newStatus });
+                    setSelectedTask({ ...selectedTask, status: effective });
                   }}
                   allowManualCompletion={!selectedTask.requires_proof}
+                  completionLabel={!isTaskAuthority(selectedTask) ? 'Submit for Approval' : 'Mark Complete'}
                   compact={false}
                 />
+
+                {/* Superior Authorization & Employee Edit Permission Status Banner */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-border bg-surface-container/40">
+                  <div className="space-y-0.5 text-xs">
+                    <div className="font-semibold flex items-center gap-1.5 text-foreground">
+                      <ShieldCheck className="w-4 h-4 text-primary" />
+                      Superior Authorization &amp; Edit Policy
+                    </div>
+                    <p className="text-muted-foreground">
+                      Assigned Superior:{' '}
+                      <strong className="text-foreground">
+                        {selectedTask.assigned_superiors && selectedTask.assigned_superiors.length > 0
+                          ? selectedTask.assigned_superiors.map((s) => s.full_name).join(', ')
+                          : 'Admin / Management'}
+                      </strong>
+                      {' • '}
+                      Employee Edit:{' '}
+                      <strong className={selectedTask.allow_employee_edit ? 'text-emerald-600' : 'text-amber-600'}>
+                        {selectedTask.allow_employee_edit ? 'Enabled' : 'Disabled (Default)'}
+                      </strong>
+                    </p>
+                  </div>
+                  {isTaskAuthority(selectedTask) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={selectedTask.allow_employee_edit ? 'outline' : 'default'}
+                      className="text-xs gap-1.5 shrink-0"
+                      onClick={() => handleToggleEmployeeEdit(selectedTask)}
+                    >
+                      {selectedTask.allow_employee_edit ? (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          Lock Employee Edit
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="w-3.5 h-3.5" />
+                          Enable Employee Edit
+                        </>
+                      )}
+                    </Button>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>

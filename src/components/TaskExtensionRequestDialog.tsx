@@ -167,6 +167,36 @@ export function TaskExtensionRequestDialog({
 
       if (error) throw error;
 
+      // Notify assigned Superior(s) via in-app notification for Superior-level review
+      try {
+        const { data: supLinks } = await supabase
+          .from('supervisor_employees')
+          .select('supervisor_id')
+          .eq('employee_id', user.id);
+
+        if (supLinks && supLinks.length > 0) {
+          const requesterName =
+            user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'Team Member';
+          await supabase.from('notifications').insert(
+            supLinks.map((link) => ({
+              user_id: link.supervisor_id,
+              type: 'warning',
+              title: 'Task Extension Request Pending Review',
+              message: `${requesterName} requested a due-date extension for ${selectedTaskIds.size} ${requestType} task(s).`,
+              action_url: '/dashboard',
+              action_label: 'Review Request',
+              data: {
+                request_type: requestType,
+                task_ids: Array.from(selectedTaskIds),
+                proposed_due_date: new Date(proposedDate).toISOString(),
+              },
+            })),
+          );
+        }
+      } catch (notifyErr) {
+        console.warn('Could not notify superior of extension request:', notifyErr);
+      }
+
       setStep('success');
       onRequestSent?.();
     } catch (err: any) {
@@ -209,8 +239,8 @@ export function TaskExtensionRequestDialog({
               <DialogDescription className="text-xs mt-0.5">
                 {step === 'select_type' && 'Choose which type of tasks to request a time extension for'}
                 {step === 'select_tasks' && `Select tasks from your ${requestType} list`}
-                {step === 'fill_form' && `Provide details for your extension request to admin`}
-                {step === 'success' && 'Your extension request has been submitted to the admin'}
+                {step === 'fill_form' && `Provide details for your extension request to your Superior & Admin`}
+                {step === 'success' && 'Your extension request has been submitted to your Superior & Admin'}
               </DialogDescription>
             </div>
           </div>
@@ -414,8 +444,8 @@ export function TaskExtensionRequestDialog({
               <div className={cn('rounded-xl border p-4 flex items-start gap-3', 'bg-amber-50 border-amber-200')}>
                 <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
                 <p className="text-xs text-amber-800 leading-relaxed">
-                  Your request will be reviewed by the admin. Check the task status once it's reviewed.
-                  The task due date will only change upon admin approval.
+                  Your request will be reviewed by your assigned Superior (or Admin). Check the task status once it's reviewed.
+                  The task due date will only change upon Superior/Admin authorization.
                 </p>
               </div>
             </div>
@@ -431,7 +461,7 @@ export function TaskExtensionRequestDialog({
                 <h3 className="font-bold text-lg">Request Submitted!</h3>
                 <p className="text-sm text-muted-foreground mt-1 max-w-sm">
                   Your extension request for <strong>{selectedTasks.length}</strong> task{selectedTasks.length !== 1 ? 's' : ''} has
-                  been sent to the admin. Check the task status for updates once it's reviewed.
+                  been sent to your assigned Superior &amp; Admin. Check the task status for updates once it's reviewed.
                 </p>
               </div>
               <div className={cn('rounded-xl border p-4 w-full max-w-sm text-left', config.bgColor, config.borderColor)}>
@@ -491,7 +521,7 @@ export function TaskExtensionRequestDialog({
                   ) : (
                     <>
                       <Send className="h-4 w-4" />
-                      Send to Admin
+                      Send to Superior
                     </>
                   )}
                 </Button>

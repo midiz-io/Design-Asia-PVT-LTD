@@ -667,52 +667,190 @@ export type Database = {
       }
       tasks: {
         Row: {
+          allow_employee_edit: boolean
+          approved_at: string | null
+          approved_by: string | null
           completed_at: string | null
           created_at: string | null
           created_by: string
           description: string | null
           due_date: string | null
+          edit_permission_updated_at: string | null
+          edit_permission_updated_by: string | null
+          estimated_hours: number | null
           geofence_id: string | null
           id: string
+          job_id: string | null
           location_required: boolean | null
           priority: Database["public"]["Enums"]["task_priority"] | null
+          proof_photo_url: string | null
           proof_url: string | null
+          rejected_at: string | null
+          rejected_by: string | null
+          rejection_reason: string | null
           requires_proof: boolean | null
           status: Database["public"]["Enums"]["task_status"] | null
+          task_identification_code: string | null
           title: string
           updated_at: string | null
         }
         Insert: {
+          allow_employee_edit?: boolean
+          approved_at?: string | null
+          approved_by?: string | null
           completed_at?: string | null
           created_at?: string | null
           created_by: string
           description?: string | null
           due_date?: string | null
+          edit_permission_updated_at?: string | null
+          edit_permission_updated_by?: string | null
+          estimated_hours?: number | null
           geofence_id?: string | null
           id?: string
+          job_id?: string | null
           location_required?: boolean | null
           priority?: Database["public"]["Enums"]["task_priority"] | null
+          proof_photo_url?: string | null
           proof_url?: string | null
+          rejected_at?: string | null
+          rejected_by?: string | null
+          rejection_reason?: string | null
           requires_proof?: boolean | null
           status?: Database["public"]["Enums"]["task_status"] | null
+          task_identification_code?: string | null
           title: string
           updated_at?: string | null
         }
         Update: {
+          allow_employee_edit?: boolean
+          approved_at?: string | null
+          approved_by?: string | null
           completed_at?: string | null
           created_at?: string | null
           created_by?: string
           description?: string | null
           due_date?: string | null
+          edit_permission_updated_at?: string | null
+          edit_permission_updated_by?: string | null
+          estimated_hours?: number | null
           geofence_id?: string | null
           id?: string
+          job_id?: string | null
           location_required?: boolean | null
           priority?: Database["public"]["Enums"]["task_priority"] | null
+          proof_photo_url?: string | null
           proof_url?: string | null
+          rejected_at?: string | null
+          rejected_by?: string | null
+          rejection_reason?: string | null
           requires_proof?: boolean | null
           status?: Database["public"]["Enums"]["task_status"] | null
+          task_identification_code?: string | null
           title?: string
           updated_at?: string | null
+        }
+        Relationships: []
+      }
+      supervisor_employees: {
+        Row: {
+          created_at: string | null
+          employee_id: string
+          id: string
+          supervisor_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          employee_id: string
+          id?: string
+          supervisor_id: string
+        }
+        Update: {
+          created_at?: string | null
+          employee_id?: string
+          id?: string
+          supervisor_id?: string
+        }
+        Relationships: []
+      }
+      report_email_logs: {
+        Row: {
+          created_at: string
+          date_range_label: string | null
+          error_message: string | null
+          file_name: string | null
+          id: string
+          recipient_email: string
+          report_type: string
+          sent_by: string | null
+          status: string
+          subject: string
+        }
+        Insert: {
+          created_at?: string
+          date_range_label?: string | null
+          error_message?: string | null
+          file_name?: string | null
+          id?: string
+          recipient_email: string
+          report_type: string
+          sent_by?: string | null
+          status?: string
+          subject: string
+        }
+        Update: {
+          created_at?: string
+          date_range_label?: string | null
+          error_message?: string | null
+          file_name?: string | null
+          id?: string
+          recipient_email?: string
+          report_type?: string
+          sent_by?: string | null
+          status?: string
+          subject?: string
+        }
+        Relationships: []
+      }
+      notifications: {
+        Row: {
+          action_label: string | null
+          action_url: string | null
+          created_at: string | null
+          data: Json | null
+          id: string
+          message: string
+          read: boolean | null
+          title: string
+          type: string
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          action_label?: string | null
+          action_url?: string | null
+          created_at?: string | null
+          data?: Json | null
+          id?: string
+          message: string
+          read?: boolean | null
+          title: string
+          type: string
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          action_label?: string | null
+          action_url?: string | null
+          created_at?: string | null
+          data?: Json | null
+          id?: string
+          message?: string
+          read?: boolean | null
+          title: string
+          type: string
+          updated_at?: string | null
+          user_id: string
         }
         Relationships: []
       }
@@ -760,6 +898,22 @@ export type Database = {
       }
       is_admin: {
         Args: { _user_id: string }
+        Returns: boolean
+      }
+      assign_employee_supervisor: {
+        Args: { employee_id_param: string; supervisor_id_param: string | null }
+        Returns: boolean
+      }
+      toggle_task_employee_edit: {
+        Args: { task_id_param: string; allow_edit_param: boolean }
+        Returns: boolean
+      }
+      is_superior_of_user: {
+        Args: { _superior_id: string; _employee_id: string }
+        Returns: boolean
+      }
+      can_user_manage_task: {
+        Args: { _task_id: string; _user_id: string }
         Returns: boolean
       }
     }

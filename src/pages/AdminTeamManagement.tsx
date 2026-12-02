@@ -101,7 +101,7 @@ const AdminTeamManagement = () => {
             role: roleEntry.role
           };
 
-          if (roleEntry.role === 'supervisor') {
+          if (roleEntry.role === 'supervisor' || roleEntry.role === 'manager' || roleEntry.role === 'admin') {
             supervisorsList.push(userData);
           } else if (roleEntry.role === 'employee') {
             employeesList.push(userData);
@@ -301,6 +301,9 @@ const AdminTeamManagement = () => {
                         <div className="flex items-center gap-2">
                           <UserCircle className="w-4 h-4 text-muted-foreground" />
                           <span>{sv.full_name}</span>
+                          <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                            {sv.role}
+                          </span>
                         </div>
                       </SelectItem>
                     ))}
@@ -447,7 +450,7 @@ const AdminTeamManagement = () => {
                         </div>
                         <div>
                           <CardTitle className="text-lg leading-tight">{team.supervisor.full_name}</CardTitle>
-                          <CardDescription className="text-xs">Supervisor</CardDescription>
+                          <CardDescription className="text-xs capitalize">{team.supervisor.role || 'Superior'}</CardDescription>
                         </div>
                       </div>
                       <Badge variant="secondary" className="rounded-full bg-white shadow-sm border px-3">

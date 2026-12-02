@@ -32,11 +32,12 @@ export const useTasks = () => {
             const taskIds = tasksData.map(t => t.id);
             const userIds = new Set<string>(tasksData.map(t => t.created_by).filter(Boolean));
 
-            // 2. Fetch related data in parallel (all scoped to fetched taskIds)
+            // 2. Fetch related data in parallel (all scoped to fetched taskIds + supervisor mappings)
             const [
                 timeSummaryResult,
                 assigneesResult,
-                attachmentsResult
+                attachmentsResult,
+                supervisorLinksResult,
             ] = await Promise.all([
                 (supabase as any)
                     .from('v_task_time_summary')
@@ -50,17 +51,35 @@ export const useTasks = () => {
                     .from('task_attachments')
                     .select('*')
                     .in('task_id', taskIds)
-                    .order('created_at', { ascending: false })
+                    .order('created_at', { ascending: false }),
+                supabase
+                    .from('supervisor_employees')
+                    .select('supervisor_id, employee_id'),
             ]);
 
             if (timeSummaryResult.error) throw timeSummaryResult.error;
             if (assigneesResult.error) throw assigneesResult.error;
             if (attachmentsResult.error) throw attachmentsResult.error;
 
-            // 3. Collect unique user IDs and fetch profiles once
+            // 3. Collect unique user IDs (creators, assignees, and superiors) and fetch profiles once
             const assigneesData = assigneesResult.data || [];
             assigneesData.forEach(a => {
                 if (a.user_id) userIds.add(a.user_id);
+            });
+
+            const supervisorLinks = (supervisorLinksResult.data || []) as Array<{
+                supervisor_id: string;
+                employee_id: string;
+            }>;
+            const superiorsByEmployee = new Map<string, string[]>();
+            supervisorLinks.forEach((link) => {
+                userIds.add(link.supervisor_id);
+                const list = superiorsByEmployee.get(link.employee_id);
+                if (list) {
+                    if (!list.includes(link.supervisor_id)) list.push(link.supervisor_id);
+                } else {
+                    superiorsByEmployee.set(link.employee_id, [link.supervisor_id]);
+                }
             });
 
             const userIdList = Array.from(userIds);
@@ -74,7 +93,7 @@ export const useTasks = () => {
                 profilesData = data || [];
             }
 
-            // 4. Build O(1) lookup Maps instead of nested O(N*M) .find() / .filter()
+            // 4. Build O(1) lookup Maps
             const timeSummaryMap = new Map<string, number>();
             for (const ts of (timeSummaryResult.data as any[]) || []) {
                 timeSummaryMap.set(ts.task_id, ts.spent_seconds);
@@ -100,16 +119,34 @@ export const useTasks = () => {
                 else attachmentsByTask.set(att.task_id, [att]);
             }
 
-            // 5. Stitch cleanly in O(N)
+            // 5. Stitch cleanly in O(N) with Superior authorization metadata & allow_employee_edit
             return tasksData.map(task => {
                 const jobData = (task as any).jobs;
+                const taskAssignees = assigneesByTask.get(task.id) || [];
+
+                const superiorIdSet = new Set<string>();
+                taskAssignees.forEach((a) => {
+                    (superiorsByEmployee.get(a.user_id) || []).forEach((sid) => superiorIdSet.add(sid));
+                });
+                if (task.created_by) {
+                    (superiorsByEmployee.get(task.created_by) || []).forEach((sid) => superiorIdSet.add(sid));
+                }
+
+                const assignedSuperiorIds = Array.from(superiorIdSet);
+                const assignedSuperiors = assignedSuperiorIds
+                    .map((sid) => profilesMap.get(sid))
+                    .filter((p): p is typeof profilesData[number] => Boolean(p));
+
                 return {
                     ...task,
+                    allow_employee_edit: Boolean((task as any).allow_employee_edit),
                     spent_seconds: timeSummaryMap.get(task.id) ?? null,
                     profiles: profilesMap.get(task.created_by),
                     jobs: (Array.isArray(jobData) ? jobData[0] : jobData) || null,
-                    task_assignees: assigneesByTask.get(task.id) || [],
-                    task_attachments: attachmentsByTask.get(task.id) || []
+                    task_assignees: taskAssignees,
+                    task_attachments: attachmentsByTask.get(task.id) || [],
+                    assigned_superior_ids: assignedSuperiorIds,
+                    assigned_superiors: assignedSuperiors,
                 };
             });
         },
@@ -136,6 +173,7 @@ export const useTasks = () => {
             .on('postgres_changes', { event: '*', schema: 'public', table: 'task_assignees' }, scheduleInvalidate)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'task_time_entries', filter: `user_id=eq.${user.id}` }, scheduleInvalidate)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'task_attachments' }, scheduleInvalidate)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'supervisor_employees' }, scheduleInvalidate)
             .subscribe();
 
         return () => {

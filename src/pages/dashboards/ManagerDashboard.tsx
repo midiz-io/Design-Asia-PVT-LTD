@@ -31,6 +31,7 @@ import { TaskTimer } from '@/components/TaskTimer';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { AlertCircle } from 'lucide-react';
 import { TaskExtensionRequestDialog } from '@/components/TaskExtensionRequestDialog';
+import { SuperiorApprovalsPanel } from '@/components/SuperiorApprovalsPanel';
 
 interface ManagerStats {
   teamMembers: number;
@@ -575,6 +576,12 @@ const ManagerDashboard = () => {
             </CardContent>
           </Card>
         </div>
+
+        {/* Superior Authorization & Monitoring Center */}
+        <SuperiorApprovalsPanel
+          title="Manager Approvals & Task Governance"
+          description="Approve employee task completions, review deadline extensions, and control employee task editing permissions."
+        />
 
         {/* Quick Actions */}
         <Card>
