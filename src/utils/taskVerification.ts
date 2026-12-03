@@ -27,15 +27,23 @@ export interface VerifiableTaskInfo {
   approved_at?: string | null;
   verified_by?: string | null;
   verified_at?: string | null;
+  completed_at?: string | null;
 }
 
 /**
- * True when Superior has approved a task and it is now waiting exclusively
- * for Final Admin Verification before it can be marked Completed.
+ * True when Superior has approved a task (`approved_at` is set).
+ * Once Superior-approved, the employee can work on & complete their task directly.
  */
-export const isAwaitingAdminVerification = (
-  task?: { status?: string | null; approved_at?: string | null } | null,
-): boolean => Boolean(task && task.status === 'pending_approval' && task.approved_at);
+export const isSuperiorApproved = (
+  task?: { approved_at?: string | null } | null,
+): boolean => Boolean(task && task.approved_at);
+
+/**
+ * True when Admin has recorded an optional Admin Verification stamp on the task.
+ */
+export const isAdminVerified = (
+  task?: { verified_at?: string | null } | null,
+): boolean => Boolean(task && task.verified_at);
 
 /**
  * True when an employee submitted a task for Superior approval and no Superior has approved it yet.
@@ -43,6 +51,20 @@ export const isAwaitingAdminVerification = (
 export const isPendingSuperiorReview = (
   task?: { status?: string | null; approved_at?: string | null } | null,
 ): boolean => Boolean(task && task.status === 'pending_approval' && !task.approved_at);
+
+/**
+ * Legacy helper: True if a task was left in `pending_approval` with `approved_at` set
+ * or is approved/completed without an optional Admin verification seal yet.
+ */
+export const isAwaitingOptionalAdminVerify = (
+  task?: { status?: string | null; approved_at?: string | null; verified_at?: string | null } | null,
+): boolean =>
+  Boolean(
+    task &&
+      !task.verified_at &&
+      task.status !== 'cancelled' &&
+      (task.approved_at || task.status === 'completed'),
+  );
 
 export const formatAuditTimestamp = (isoString?: string | null): string => {
   if (!isoString) return '—';
@@ -56,6 +78,73 @@ export const formatAuditTimestamp = (isoString?: string | null): string => {
     minute: '2-digit',
     hour12: true,
   });
+};
+
+/**
+ * Format an exact duration in seconds into clear human-readable text (never rounds minutes/seconds down to `0h`).
+ */
+export const formatActualDuration = (totalSeconds?: number | null): string => {
+  const safe = Math.max(0, Math.floor(totalSeconds || 0));
+  if (safe === 0) return '0s';
+  const days = Math.floor(safe / 86400);
+  const hours = Math.floor((safe % 86400) / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h ${minutes}m` : `${days}d ${minutes}m`;
+  }
+  if (hours > 0) {
+    return `${hours}h ${minutes}m ${seconds}s`;
+  }
+  if (minutes > 0) {
+    return `${minutes}m ${seconds}s`;
+  }
+  return `${seconds}s`;
+};
+
+/**
+ * Format seconds as HH:MM:SS stopwatch readout.
+ */
+export const formatDurationClock = (totalSeconds?: number | null): string => {
+  const safe = Math.max(0, Math.floor(totalSeconds || 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds
+    .toString()
+    .padStart(2, '0')}`;
+};
+
+/**
+ * Close any open (ended_at IS NULL) task_time_entries rows for a task using consistent timestamps
+ * so completing or ending a task never leaves a timer ticking past the end moment.
+ */
+export const finalizeOpenTimeEntriesForTask = async (taskId: string) => {
+  try {
+    const { data: openRows } = await (supabase as any)
+      .from('task_time_entries')
+      .select('id, started_at')
+      .eq('task_id', taskId)
+      .is('ended_at', null);
+
+    if (!Array.isArray(openRows) || openRows.length === 0) return;
+
+    const nowMs = Date.now();
+    await Promise.all(
+      openRows.map((row: { id: string; started_at: string }) => {
+        const startMs = new Date(row.started_at).getTime();
+        const safeEndIso = new Date(Number.isNaN(startMs) ? nowMs : Math.max(nowMs, startMs)).toISOString();
+        return (supabase as any)
+          .from('task_time_entries')
+          .update({ ended_at: safeEndIso })
+          .eq('id', row.id)
+          .is('ended_at', null);
+      }),
+    );
+  } catch (err) {
+    console.warn('Could not finalize open time entries for task:', err);
+  }
 };
 
 /**
@@ -93,31 +182,41 @@ const isMissingVerifiedColumnError = (err: any): boolean => {
 };
 
 /**
- * Performs the database update for Final Admin Verification (the ONLY step that marks a task Completed).
+ * Records an OPTIONAL Admin Verification seal on a task (and optionally marks it Completed if not already completed).
  * Gracefully falls back if the `verified_by` / `verified_at` migration has not been executed yet.
  */
-export const applyFinalAdminVerificationUpdate = async ({
+export const applyOptionalAdminVerificationUpdate = async ({
   taskId,
   adminId,
   nowIso,
+  markCompleted = true,
+  existingStatus,
   existingApprovedBy,
   existingApprovedAt,
+  existingCompletedAt,
 }: {
   taskId: string;
   adminId: string;
   nowIso: string;
+  markCompleted?: boolean;
+  existingStatus?: string | null;
   existingApprovedBy?: string | null;
   existingApprovedAt?: string | null;
+  existingCompletedAt?: string | null;
 }) => {
-  const basePayload = {
-    status: 'completed' as const,
+  const shouldComplete = markCompleted || existingStatus === 'completed';
+  const basePayload: Record<string, any> = {
     approved_by: existingApprovedBy || adminId,
     approved_at: existingApprovedAt || nowIso,
-    completed_at: nowIso,
     rejected_by: null,
     rejected_at: null,
     rejection_reason: null,
   };
+
+  if (shouldComplete) {
+    basePayload.status = 'completed';
+    basePayload.completed_at = existingCompletedAt || nowIso;
+  }
 
   const { error } = await supabase
     .from('tasks')
@@ -143,7 +242,12 @@ export const applyFinalAdminVerificationUpdate = async ({
 };
 
 /**
- * Clears verification columns cleanly when a task is rejected or returned for revision.
+ * Backwards-compatible alias for Admin verification + completion.
+ */
+export const applyFinalAdminVerificationUpdate = applyOptionalAdminVerificationUpdate;
+
+/**
+ * Clears approval/verification columns cleanly when a task is rejected or returned for revision.
  */
 export const applyTaskRejectionUpdate = async ({
   taskId,
@@ -199,6 +303,7 @@ export const applyTaskRejectionUpdate = async ({
 /**
  * Immediately notify ALL Admin users via In-App Notification + WhatsApp (with Superior Name,
  * exact Approval Timestamp, and Direct Deep Link) once a Superior approves a task.
+ * Admin Verification is OPTIONAL and does not block completion.
  */
 export const notifyAdminsForFinalVerification = async ({
   task,
@@ -228,16 +333,16 @@ export const notifyAdminsForFinalVerification = async ({
   const formattedTime = formatAuditTimestamp(approvedAt);
   const deepLink = buildAdminVerificationLink(task.id, task.task_identification_code);
 
-  // 1. In-app notification for every Admin
+  // 1. In-app notification for every Admin (informational + optional verification link)
   try {
     await supabase.from('notifications').insert(
       targetAdmins.map((admin) => ({
         user_id: admin.id,
-        type: 'warning',
-        title: 'Final Admin Verification Required',
-        message: `Superior ${superiorName} approved "${task.title}" at ${formattedTime}. Please verify this task to complete the workflow.`,
+        type: 'info',
+        title: 'Superior Approved — Optional Admin Verification',
+        message: `Superior ${superiorName} approved "${task.title}" at ${formattedTime}. Employee can proceed to complete; Admin verification is optional.`,
         action_url: `/tasks?taskId=${task.id}&review=admin_verify`,
-        action_label: 'Verify Task',
+        action_label: 'View / Verify (Optional)',
       })),
     );
   } catch (err) {
@@ -276,7 +381,7 @@ export const notifyAdminsForFinalVerification = async ({
 };
 
 /**
- * Notify the Superior (who approved) and assigned Employee(s) once Admin completes Final Verification.
+ * Notify the Superior (who approved) and assigned Employee(s) once Admin records optional verification.
  */
 export const notifyStakeholdersTaskVerified = async ({
   task,
@@ -307,10 +412,10 @@ export const notifyStakeholdersTaskVerified = async ({
       uniqueRecipientIds.map((uid) => ({
         user_id: uid,
         type: 'success',
-        title: 'Task Finally Verified & Completed',
-        message: `Admin ${adminName} verified "${task.title}" at ${formattedTime}. The task is now successfully completed.`,
+        title: 'Task Admin Verified',
+        message: `Admin ${adminName} verified "${task.title}" at ${formattedTime}.`,
         action_url: `/tasks?taskId=${task.id}`,
-        action_label: 'View Completed Task',
+        action_label: 'View Task',
       })),
     );
   } catch (err) {

@@ -57,7 +57,7 @@ const TaskTimerComponent: React.FC<TaskTimerProps> = ({
       setSecondsDisplay(totalSecs);
       
       const lastSynced = timerState?.lastSyncedAt ?? Date.now();
-      const elapsedMs = Date.now() - lastSynced;
+      const elapsedMs = Math.max(0, Date.now() - lastSynced);
       const nextTickInMs = 1000 - (elapsedMs % 1000);
       timeoutId = setTimeout(tick, nextTickInMs);
     };
@@ -65,7 +65,7 @@ const TaskTimerComponent: React.FC<TaskTimerProps> = ({
     tick();
     
     return () => clearTimeout(timeoutId);
-  }, [isRunning, taskId, spentSeconds, timerState?.lastSyncedAt]);
+  }, [isRunning, taskId, spentSeconds, timerState?.lastSyncedAt, timerState?.baseSeconds]);
 
   const totalSeconds = isRunning ? secondsDisplay : getTotalSeconds(taskId, spentSeconds ?? 0);
   
@@ -139,7 +139,7 @@ const TaskTimerComponent: React.FC<TaskTimerProps> = ({
             {!isRunning && status !== 'completed' && (
               <Button onClick={handleStart} size="sm" variant="outline" className="h-7 px-2 text-xs">
                 <Play className="h-3 w-3 mr-1" />
-                {timerState?.baseSeconds ? 'Resume' : 'Start'}
+                {totalSeconds > 0 ? 'Resume' : 'Start'}
               </Button>
             )}
 

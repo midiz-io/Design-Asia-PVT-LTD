@@ -971,9 +971,9 @@ export const sendAdminFinalVerificationNotification = async ({
 
   const employeeListText = employeeNames.length > 0 ? employeeNames.join(', ') : 'Assigned Team';
 
-  let caption = `*🛡️ Final Admin Verification Required*\n\n`;
+  let caption = `*🛡️ Superior Approved — Optional Admin Verification*\n\n`;
   caption += `Hello${adminName ? ` *${adminName}*` : ' *Admin*'},\n\n`;
-  caption += `Superior *${superiorName}* has approved the following task and forwarded it to you for *Final Admin Verification*.\n\n`;
+  caption += `Superior *${superiorName}* has approved the following task. Admin Verification is *optional* — you may review and verify it below.\n\n`;
   caption += `━━━━━━━━━━━━━━━━━━━━\n`;
   caption += `*✅ Superior Approval Record*\n`;
   caption += `━━━━━━━━━━━━━━━━━━━━\n`;
@@ -998,11 +998,11 @@ export const sendAdminFinalVerificationNotification = async ({
     caption += `*Details:* ${trimmed}\n`;
   }
   caption += `━━━━━━━━━━━━━━━━━━━━\n\n`;
-  caption += `⚠️ *Note:* This task will remain *Pending Final Verification* and will NOT be marked as Completed until you verify it.\n\n`;
-  caption += `*⚡ Admin Final Actions:*\n`;
-  caption += `🛡️ Verify & Complete  |  ❌ Reject  |  👁️ View Details\n\n`;
-  caption += `🔗 *Open Task for Final Verification:*\n${deepLink}\n\n`;
-  caption += `_Design Asia Group — TaskVision Final Verification Workflow_`;
+  caption += `ℹ️ *Note:* The employee can proceed to complete this task after Superior approval. Admin Verification is *optional* and does not block completion.\n\n`;
+  caption += `*⚡ Optional Admin Actions:*\n`;
+  caption += `🛡️ Admin Verify (Optional)  |  👁️ View Details\n\n`;
+  caption += `🔗 *Open Task Directly:*\n${deepLink}\n\n`;
+  caption += `_Design Asia Group — TaskVision Workflow_`;
 
   return sendWhatsAppMessage({
     number: formattedPhone,

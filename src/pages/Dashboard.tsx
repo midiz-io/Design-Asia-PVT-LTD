@@ -36,7 +36,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { TaskTimer } from '@/components/TaskTimer';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { SuperiorApprovalsPanel } from '@/components/SuperiorApprovalsPanel';
-import { applyFinalAdminVerificationUpdate } from '@/utils/taskVerification';
+import { applyOptionalAdminVerificationUpdate, finalizeOpenTimeEntriesForTask } from '@/utils/taskVerification';
 
 interface DashboardStats {
   totalTasks: number;
@@ -174,20 +174,25 @@ const Dashboard = () => {
 
   const handleUpdateStatus = async (taskId: string, newStatus: string) => {
     try {
+      if (newStatus === 'completed' || newStatus === 'cancelled') {
+        await finalizeOpenTimeEntriesForTask(taskId);
+      }
+
       if (newStatus === 'completed') {
-        if (!isAdmin) {
-          toast({
-            title: "Admin Verification Required",
-            description: "Only an Admin can give Final Verification to complete a task.",
-            variant: "destructive",
+        if (isAdmin) {
+          await applyOptionalAdminVerificationUpdate({
+            taskId,
+            adminId: user?.id || '',
+            nowIso: new Date().toISOString(),
+            markCompleted: true,
           });
-          return;
+        } else {
+          const { error } = await supabase
+            .from('tasks')
+            .update({ status: 'completed', completed_at: new Date().toISOString() })
+            .eq('id', taskId);
+          if (error) throw error;
         }
-        await applyFinalAdminVerificationUpdate({
-          taskId,
-          adminId: user?.id || '',
-          nowIso: new Date().toISOString(),
-        });
       } else {
         const { error } = await supabase
           .from('tasks')
@@ -197,9 +202,9 @@ const Dashboard = () => {
         if (error) throw error;
       }
       toast({
-        title: newStatus === 'completed' ? "Task Verified & Completed" : "Status Updated",
+        title: newStatus === 'completed' ? "Task Completed" : "Status Updated",
         description: newStatus === 'completed'
-          ? "Final Admin Verification recorded and task marked Completed."
+          ? "Task has been marked Completed."
           : `Task marked as ${newStatus.replace('_', ' ')}`,
       });
     } catch (error) {

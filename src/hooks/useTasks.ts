@@ -100,6 +100,7 @@ export const fetchAllTasksData = async (userId?: string | null) => {
     const [
         tasksData,
         timeSummaryData,
+        timeEntriesData,
         assigneesData,
         attachmentsData,
         supervisorLinksData,
@@ -130,6 +131,17 @@ export const fetchAllTasksData = async (userId?: string | null) => {
         ).catch((err) => {
             console.warn('v_task_time_summary query warning:', err);
             return [] as Array<{ task_id: string; spent_seconds: number }>;
+        }),
+        // Fetch raw time entries for exact start/end timestamps & closed-session duration accuracy
+        fetchAllRows<{ task_id: string; started_at: string; ended_at: string | null }>((from, to) =>
+            (supabase as any)
+                .from('task_time_entries')
+                .select('task_id, started_at, ended_at')
+                .order('started_at', { ascending: true })
+                .range(from, to),
+        ).catch((err) => {
+            console.warn('task_time_entries query warning:', err);
+            return [] as Array<{ task_id: string; started_at: string; ended_at: string | null }>;
         }),
         fetchAllRows<{ task_id: string; user_id: string }>((from, to) =>
             supabase
@@ -169,7 +181,17 @@ export const fetchAllTasksData = async (userId?: string | null) => {
     // Build O(1) lookup Maps
     const timeSummaryMap = new Map<string, number>();
     for (const ts of timeSummaryData) {
-        timeSummaryMap.set(ts.task_id, ts.spent_seconds);
+        timeSummaryMap.set(ts.task_id, Math.max(0, Number(ts.spent_seconds) || 0));
+    }
+
+    const timeEntriesByTask = new Map<
+        string,
+        Array<{ task_id: string; started_at: string; ended_at: string | null }>
+    >();
+    for (const entry of timeEntriesData) {
+        const list = timeEntriesByTask.get(entry.task_id);
+        if (list) list.push(entry);
+        else timeEntriesByTask.set(entry.task_id, [entry]);
     }
 
     const profilesMap = new Map<string, typeof profilesData[number]>();
@@ -223,6 +245,51 @@ export const fetchAllTasksData = async (userId?: string | null) => {
             .map((sid) => profilesMap.get(sid))
             .filter((p): p is typeof profilesData[number] => Boolean(p));
 
+        // Compute exact start-to-end tracked duration from task_time_entries (caps legacy unclosed entries on completed tasks)
+        const taskEntries = timeEntriesByTask.get(task.id) || [];
+        let actualStartedAt: string | null = null;
+        let actualEndedAt: string | null = null;
+        let computedSpentSeconds: number | null = timeSummaryMap.get(task.id) ?? null;
+
+        if (taskEntries.length > 0) {
+            actualStartedAt = taskEntries[0].started_at || null;
+            let closedSum = 0;
+            let hasOpenEntry = false;
+            const isTaskEnded = task.status === 'completed' || task.status === 'cancelled';
+            const fallbackEndIso = (task as any).completed_at || task.updated_at || null;
+
+            for (const entry of taskEntries) {
+                const sMs = entry.started_at ? new Date(entry.started_at).getTime() : NaN;
+                if (entry.ended_at) {
+                    const eMs = new Date(entry.ended_at).getTime();
+                    if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs > sMs) {
+                        closedSum += Math.floor((eMs - sMs) / 1000);
+                    }
+                    if (!actualEndedAt || new Date(entry.ended_at).getTime() > new Date(actualEndedAt).getTime()) {
+                        actualEndedAt = entry.ended_at;
+                    }
+                } else {
+                    hasOpenEntry = true;
+                    if (isTaskEnded && fallbackEndIso) {
+                        const capMs = new Date(fallbackEndIso).getTime();
+                        if (!Number.isNaN(sMs) && !Number.isNaN(capMs) && capMs > sMs) {
+                            closedSum += Math.floor((capMs - sMs) / 1000);
+                        }
+                        if (!actualEndedAt) actualEndedAt = fallbackEndIso;
+                    }
+                }
+            }
+
+            if (!hasOpenEntry || isTaskEnded) {
+                computedSpentSeconds = closedSum;
+            } else {
+                const summaryVal = timeSummaryMap.get(task.id);
+                computedSpentSeconds = summaryVal != null ? Math.max(closedSum, summaryVal) : closedSum;
+            }
+        } else if (task.status === 'completed' && (task as any).completed_at) {
+            actualEndedAt = (task as any).completed_at;
+        }
+
         return {
             ...task,
             allow_employee_edit: Boolean((task as any).allow_employee_edit),
@@ -230,7 +297,9 @@ export const fetchAllTasksData = async (userId?: string | null) => {
             verified_at: (task as any).verified_at ?? null,
             approver_profile: task.approved_by ? profilesMap.get(task.approved_by) || null : null,
             verifier_profile: (task as any).verified_by ? profilesMap.get((task as any).verified_by) || null : null,
-            spent_seconds: timeSummaryMap.get(task.id) ?? null,
+            actual_started_at: actualStartedAt,
+            actual_ended_at: actualEndedAt,
+            spent_seconds: computedSpentSeconds,
             profiles: profilesMap.get(task.created_by),
             jobs: (Array.isArray(jobData) ? jobData[0] : jobData) || null,
             task_assignees: taskAssignees,
@@ -292,7 +361,7 @@ export const useTasks = () => {
             .channel(`tasks-multiplexed-${user.id}`)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, scheduleInvalidate)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'task_assignees' }, scheduleInvalidate)
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'task_time_entries', filter: `user_id=eq.${user.id}` }, scheduleInvalidate)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'task_time_entries' }, scheduleInvalidate)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'task_attachments' }, scheduleInvalidate)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'supervisor_employees' }, scheduleInvalidate)
             .subscribe();
